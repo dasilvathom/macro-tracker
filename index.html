@@ -165,21 +165,33 @@
   .secondary-btn { width: 100%; padding: 12px; background: var(--card); color: var(--blue); font-size: 14px; font-weight: 600; border: 0.5px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; margin-top: 4px; }
   .link-btn { display: block; margin: 14px auto 0; background: none; border: none; color: var(--text3); font-size: 13px; text-decoration: underline; cursor: pointer; }
 
-  .hist-avg { background: var(--card); border-radius: var(--radius); border: 0.5px solid var(--border); padding: 12px; margin-bottom: 12px; }
-  .hist-avg-vals { display: flex; justify-content: space-between; margin-top: 6px; }
   .hist-day { background: var(--card); border-radius: var(--radius); border: 0.5px solid var(--border); margin-bottom: 8px; overflow: hidden; }
-  .hist-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: none; border: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
-  .hist-date { font-size: 14px; font-weight: 600; }
-  .hist-date::first-letter { text-transform: uppercase; }
-  .hist-sub { font-size: 12px; color: var(--text2); margin-top: 2px; }
-  .hist-kcal { font-size: 14px; font-weight: 600; white-space: nowrap; margin-left: auto; text-align: right; }
-  .hist-kcal small { display: block; font-size: 11px; font-weight: 400; color: var(--text3); }
-  .hist-details { border-top: 0.5px solid var(--border); }
-  .hist-details[hidden] { display: none; }
   .hist-food { display: flex; justify-content: space-between; gap: 10px; padding: 9px 14px; border-bottom: 0.5px solid var(--border); font-size: 13px; }
   .hist-food span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hist-food span:last-child { color: var(--text2); white-space: nowrap; }
-  .hist-actions { padding: 10px 14px; display: flex; justify-content: flex-end; }
+
+  /* Objectifs masqués : on ne garde que les totaux mangés. */
+  body.hide-targets { padding-bottom: calc(24px + var(--safe-bot)); }
+  body.hide-targets .toggle-wrap,
+  body.hide-targets .macro-target,
+  body.hide-targets .macro-remaining,
+  body.hide-targets .bar-wrap,
+  body.hide-targets .summary-bar { display: none; }
+
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .set-row-text { font-size: 14px; font-weight: 600; }
+  .set-row-sub { font-size: 12px; color: var(--text3); margin-top: 2px; font-weight: 400; }
+  .switch { position: relative; width: 51px; height: 31px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; inset: 0; margin: 0; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; background: var(--border); border-radius: 16px; transition: background 0.2s; }
+  .switch span::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 0.2s; }
+  .switch input:checked + span { background: var(--green); }
+  .switch input:checked + span::after { transform: translateX(20px); }
+  .danger-btn { width: 100%; padding: 12px; background: var(--card); color: var(--red); font-size: 14px; font-weight: 600; border: 0.5px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+  .danger-btn:disabled { opacity: 0.4; cursor: default; }
+  .avg-note { font-size: 12px; color: var(--text3); margin-top: 8px; }
+  .avg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+  .avg-grid .macro-card:first-child { grid-column: 1 / -1; }
 </style>
 </head>
 <body>
@@ -191,9 +203,8 @@
       <div class="date-label" id="date-label"></div>
     </div>
     <div class="header-actions">
-      <button class="reset-btn" id="open-history">Historique</button>
+      <button class="reset-btn" id="open-history">7 jours</button>
       <button class="reset-btn" id="open-settings">Réglages</button>
-      <button class="reset-btn" id="reset-day">Réinitialiser</button>
     </div>
   </div>
 </div>
@@ -370,7 +381,8 @@ const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--am
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
-const HISTORY_KEY  = 'macrotracker_history';   // jours passés, par date AAAA-MM-JJ
+const HISTORY_KEY  = 'macrotracker_history';   // 7 derniers jours, par date AAAA-MM-JJ
+const HISTORY_DAYS = 7;                         // on ne garde que les 7 jours précédant aujourd'hui
 
 let day = 'diet_sport';
 let foods = [];
@@ -378,6 +390,7 @@ let currentDate = dateKey();
 let targets = {};
 let presets = [];
 let history = {};
+let showTargets = true;
 
 // ---------- Utilitaires ----------
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -837,14 +850,27 @@ function loadSettings() {
     });
   }
   presets = Array.isArray(s.presets) ? s.presets : clone(DEFAULT_PRESETS);
+  showTargets = s.showTargets !== false;
 }
-function saveSettings() { writeJSON(SETTINGS_KEY, { targets, presets }); }
+function saveSettings() { writeJSON(SETTINGS_KEY, { targets, presets, showTargets }); }
+function applyShowTargets() { document.body.classList.toggle('hide-targets', !showTargets); }
 
-// ---------- Journal du jour + historique ----------
+// ---------- Journal du jour + 7 derniers jours ----------
+// Premier jour conservé (AAAA-MM-JJ) : aujourd'hui moins HISTORY_DAYS jours.
+function historyStartKey() {
+  const d = keyToDate(currentDate);
+  d.setDate(d.getDate() - HISTORY_DAYS);
+  return dateKey(d);
+}
+function pruneHistory() {
+  const start = historyStartKey();
+  Object.keys(history).forEach(k => { if (k < start || k > currentDate) delete history[k]; });
+}
 function saveData() {
   writeJSON(STORAGE_KEY, { day, foods, date: currentDate });
   if (foods.length) history[currentDate] = { day, foods, targets: { ...targets[day] } };
   else delete history[currentDate];
+  pruneHistory();
   writeJSON(HISTORY_KEY, history);
 }
 
@@ -946,7 +972,7 @@ function render() {
     const val = tot[fc.k];
     const tgt = t[fc.k];
     const rem = tgt - val;
-    const over = val > tgt;
+    const over = showTargets && val > tgt;
     const overColor = OVER_COLORS[fc.overColor];
 
     document.getElementById('tgt-' + fc.k).textContent = fc.k === 'kcal' ? '/ ' + fmt(tgt) + ' kcal' : '/ ' + fmt(tgt) + 'g';
@@ -1004,14 +1030,13 @@ function setDateLabel() {
   document.getElementById('date-label').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-// ---------- Feuille (réglages / historique) ----------
+// ---------- Feuille (réglages / moyennes) ----------
 let sheetMode = null;      // 'settings' | 'history'
-let settingsTab = 'targets';
-const openHistoryDays = new Set();
+let settingsTab = 'general';
 
 function openSheet(mode) {
   sheetMode = mode;
-  document.getElementById('sheet-title').textContent = mode === 'settings' ? 'Réglages' : 'Historique';
+  document.getElementById('sheet-title').textContent = mode === 'settings' ? 'Réglages' : 'Moyennes sur 7 jours';
   document.getElementById('sheet').hidden = false;
   document.body.style.overflow = 'hidden';
   renderSheet();
@@ -1040,9 +1065,26 @@ function kcalHint(v) {
 
 function settingsHTML() {
   const tabs = `<div class="day-toggle sheet-tabs">
+    <button class="day-btn${settingsTab === 'general' ? ' active' : ''}" data-tab="general">Général</button>
     <button class="day-btn${settingsTab === 'targets' ? ' active' : ''}" data-tab="targets">Objectifs</button>
     <button class="day-btn${settingsTab === 'presets' ? ' active' : ''}" data-tab="presets">Raccourcis</button>
   </div>`;
+
+  if (settingsTab === 'general') {
+    return tabs + `
+      <div class="set-card">
+        <label class="set-row">
+          <div><div class="set-row-text">Afficher les objectifs</div>
+          <div class="set-row-sub">Type de jour, barres et quantités restantes sur l'écran principal</div></div>
+          <span class="switch"><input type="checkbox" id="opt-show-targets" ${showTargets ? 'checked' : ''}><span></span></span>
+        </label>
+      </div>
+      <div class="set-card">
+        <div class="set-row-text">Journal du jour</div>
+        <div class="set-row-sub" style="margin-bottom:10px">${foods.length ? `${foods.length} aliment${foods.length > 1 ? 's' : ''} aujourd'hui` : 'Aucun aliment aujourd\'hui'}</div>
+        <button class="danger-btn" data-action="reset-day" ${foods.length ? '' : 'disabled'}>Réinitialiser le journal du jour</button>
+      </div>`;
+  }
 
   if (settingsTab === 'targets') {
     return tabs + DAY_TYPES.map(d => `
@@ -1069,40 +1111,45 @@ function settingsHTML() {
 }
 
 function historyHTML() {
-  const keys = Object.keys(history).filter(k => k !== currentDate && history[k].foods && history[k].foods.length).sort().reverse();
+  // Jours passés uniquement (aujourd'hui n'est pas fini, il fausserait la moyenne).
+  const start = historyStartKey();
+  const keys = Object.keys(history)
+    .filter(k => k >= start && k < currentDate && history[k].foods && history[k].foods.length)
+    .sort().reverse();
   if (!keys.length) {
-    return '<div class="empty-state">Aucun jour passé pour l\'instant.<br><span style="font-size:12px;margin-top:4px;display:block">Chaque journée apparaîtra ici dès le lendemain.</span></div>';
+    return '<div class="empty-state">Pas encore de jour passé.<br><span style="font-size:12px;margin-top:4px;display:block">Les moyennes apparaîtront dès demain, à partir des 7 derniers jours.</span></div>';
   }
 
-  const last = keys.slice(0, 7).map(k => totals(history[k].foods));
-  const avg = {};
-  MACRO_KEYS.forEach(k => { avg[k] = last.reduce((a, t) => a + t[k], 0) / last.length; });
-  const avgHTML = `<div class="hist-avg">
-    <div class="section-title" style="margin:0">${last.length > 1 ? `Moyenne des ${last.length} derniers jours` : 'Moyenne du dernier jour'}</div>
-    <div class="hist-avg-vals">${MACRO_KEYS.map(k => `<div class="sum-item"><div class="sum-val">${Math.round(avg[k])}${k === 'kcal' ? '' : 'g'}</div><div class="sum-label">${MACRO_SHORT[k]}</div></div>`).join('')}</div>
-  </div>`;
+  const n = keys.length;
+  const avg = {}, avgTgt = {};
+  MACRO_KEYS.forEach(k => {
+    avg[k] = keys.reduce((a, d) => a + totals(history[d].foods)[k], 0) / n;
+    avgTgt[k] = keys.reduce((a, d) => a + numPos((history[d].targets || targets[history[d].day] || {})[k]), 0) / n;
+  });
 
-  return avgHTML + keys.map(k => {
-    const h = history[k];
-    const t = totals(h.foods);
-    const tg = h.targets || targets[h.day] || {};
-    const over = tg.kcal && t.kcal > tg.kcal;
-    const date = keyToDate(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const open = openHistoryDays.has(k);
-    return `<div class="hist-day">
-      <button class="hist-head" data-hist="${k}" aria-expanded="${open}">
-        <div style="min-width:0">
-          <div class="hist-date">${esc(date)}</div>
-          <div class="hist-sub">${esc(dayLabel(h.day))} · ${fmt(t.prot)}g P · ${fmt(t.gluc)}g G · ${fmt(t.lip)}g L · ${fmt(t.fibr)}g Fib</div>
-        </div>
-        <div class="hist-kcal" style="${over ? 'color:var(--red)' : ''}">${fmt(t.kcal)} kcal${tg.kcal ? `<small>/ ${fmt(tg.kcal)}</small>` : ''}</div>
-      </button>
-      <div class="hist-details" ${open ? '' : 'hidden'}>
-        ${h.foods.map(f => `<div class="hist-food"><span>${esc(f.name)}</span><span>${fmt(f.kcal)} kcal · ${fmt(f.prot)}P ${fmt(f.gluc)}G ${fmt(f.lip)}L</span></div>`).join('')}
-        <div class="hist-actions"><button class="icon-btn danger" data-delete-day="${k}">Supprimer ce jour</button></div>
-      </div>
+  const cards = FIELD_CONFIG.map(fc => {
+    const v = Math.round(avg[fc.k]), t = Math.round(avgTgt[fc.k]);
+    const over = showTargets && t > 0 && v > t;
+    const name = { kcal: 'Calories', prot: 'Protéines', gluc: 'Glucides', lip: 'Lipides', fibr: 'Fibres' }[fc.k];
+    return `<div class="macro-card">
+      <div class="macro-top"><span class="macro-name">${name}</span></div>
+      <div class="macro-main${over ? ' over-' + fc.overColor : ''}">${v}${fc.unit}</div>
+      ${showTargets && t > 0 ? `<div class="macro-target">objectif moyen ${t}${fc.k === 'kcal' ? ' kcal' : 'g'}</div>
+      <div class="bar-wrap"><div class="bar-fill" style="width:${pct(v, t)};background:${over ? OVER_COLORS[fc.overColor] : fc.barColor}"></div></div>` : ''}
     </div>`;
   }).join('');
+
+  const days = keys.map(k => {
+    const t = totals(history[k].foods);
+    const date = keyToDate(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<div class="hist-food"><span style="text-transform:capitalize">${esc(date)}</span><span>${fmt(t.kcal)} kcal · ${fmt(t.prot)}P ${fmt(t.gluc)}G ${fmt(t.lip)}L</span></div>`;
+  }).join('');
+
+  return `<div class="section-title">Moyenne par jour</div>
+    <div class="avg-grid">${cards}</div>
+    <div class="avg-note">Calculée sur ${n} jour${n > 1 ? 's' : ''} rempli${n > 1 ? 's' : ''} parmi les 7 derniers (sans aujourd'hui). Les jours plus anciens sont effacés automatiquement.</div>
+    <div class="section-title" style="margin-top:16px">Détail</div>
+    <div class="hist-day">${days}</div>`;
 }
 
 function onSheetClick(e) {
@@ -1121,18 +1168,10 @@ function onSheetClick(e) {
     presets.splice(i, 1);
     saveSettings(); buildPresets(); renderSheet(); return;
   }
-  if (b.dataset.hist) {
-    const k = b.dataset.hist;
-    openHistoryDays.has(k) ? openHistoryDays.delete(k) : openHistoryDays.add(k);
-    renderSheet(); return;
-  }
-  if (b.dataset.deleteDay) {
-    if (!confirm('Supprimer ce jour de l\'historique ?')) return;
-    delete history[b.dataset.deleteDay];
-    writeJSON(HISTORY_KEY, history);
-    renderSheet(); return;
-  }
   switch (b.dataset.action) {
+    case 'reset-day':
+      clearDay(); renderSheet();
+      break;
     case 'add-preset': {
       presets.push({ name: '', kcal: 0, prot: 0, gluc: 0, lip: 0, fibr: 0 });
       saveSettings(); renderSheet();
@@ -1153,6 +1192,11 @@ function onSheetClick(e) {
 // Les champs sont enregistrés à chaque frappe, sans re-dessiner la feuille (pour garder le focus).
 function onSheetInput(e) {
   const el = e.target;
+  if (el.id === 'opt-show-targets') {
+    showTargets = el.checked;
+    saveSettings(); applyShowTargets(); render();
+    return;
+  }
   if (el.dataset.target && el.dataset.macro) {
     const d = el.dataset.target;
     targets[d][el.dataset.macro] = numPos(el.value);
@@ -1171,6 +1215,7 @@ function onSheetInput(e) {
 
 // ---------- Démarrage ----------
 loadSettings();
+applyShowTargets();
 loadData();
 initSearch();
 setDateLabel();
@@ -1192,13 +1237,13 @@ document.getElementById('log-list').addEventListener('click', e => {
   if (b) removeFood(Number(b.dataset.remove));
 });
 document.getElementById('add-food').addEventListener('click', () => addFood());
-document.getElementById('reset-day').addEventListener('click', clearDay);
 document.getElementById('open-settings').addEventListener('click', () => openSheet('settings'));
 document.getElementById('open-history').addEventListener('click', () => openSheet('history'));
 document.getElementById('sheet-close').addEventListener('click', closeSheet);
 document.getElementById('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 document.getElementById('sheet-body').addEventListener('click', onSheetClick);
 document.getElementById('sheet-body').addEventListener('input', onSheetInput);
+document.getElementById('sheet-body').addEventListener('change', e => { if (e.target.id === 'opt-show-targets' && e.target.checked !== showTargets) onSheetInput(e); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetMode) closeSheet(); });
 
 document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById(mode === 'per100' ? 'inp-weight' : 'inp-kcal').focus(); });
