@@ -170,14 +170,7 @@
   .hist-food span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hist-food span:last-child { color: var(--text2); white-space: nowrap; }
 
-  /* Objectif masqué pour une macro : on ne garde que le total mangé. */
-  .tgt-off .macro-target, .tgt-off .macro-remaining, .tgt-off .bar-wrap, .sum-item.tgt-off { display: none; }
-  /* Tous les objectifs masqués : plus de type de jour ni de barre du bas. */
-  body.hide-targets { padding-bottom: calc(24px + var(--safe-bot)); }
-  body.hide-targets .toggle-wrap,
-  body.hide-targets .summary-bar { display: none; }
   .set-row + .set-row { margin-top: 12px; }
-
   .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .set-row-text { font-size: 14px; font-weight: 600; }
   .set-row-sub { font-size: 12px; color: var(--text3); margin-top: 2px; font-weight: 400; }
@@ -367,7 +360,6 @@ const DEFAULT_PRESETS = [
 ];
 
 const MACRO_KEYS = ['kcal', 'prot', 'gluc', 'lip', 'fibr'];
-const MACRO_NAMES = { kcal: 'Calories', prot: 'Protéines', gluc: 'Glucides', lip: 'Lipides', fibr: 'Fibres' };
 const MACRO_SHORT = { kcal: 'Kcal', prot: 'Prot.', gluc: 'Gluc.', lip: 'Lip.', fibr: 'Fib.' };
 
 // overColor: 'red' = mauvais, 'green' = bon, 'amber' = neutre/attention
@@ -391,7 +383,7 @@ let currentDate = dateKey();
 let targets = {};
 let presets = [];
 let history = {};
-let showTargets = { kcal: true, prot: true, gluc: true, lip: true, fibr: true }; // objectif affiché, par macro
+let visibleDays = {};  // types de jour affichés sur l'écran principal
 
 // ---------- Utilitaires ----------
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -851,20 +843,15 @@ function loadSettings() {
     });
   }
   presets = Array.isArray(s.presets) ? s.presets : clone(DEFAULT_PRESETS);
-  // Ancien réglage global (true/false) ou nouveau réglage par macro.
-  MACRO_KEYS.forEach(k => {
-    showTargets[k] = typeof s.showTargets === 'object' && s.showTargets
-      ? s.showTargets[k] !== false
-      : s.showTargets !== false;
-  });
+  visibleDays = {};
+  DAY_TYPES.forEach(d => { visibleDays[d.key] = !(s.visibleDays && s.visibleDays[d.key] === false); });
 }
-function saveSettings() { writeJSON(SETTINGS_KEY, { targets, presets, showTargets }); }
-function applyShowTargets() {
-  document.body.classList.toggle('hide-targets', !MACRO_KEYS.some(k => showTargets[k]));
-  MACRO_KEYS.forEach(k => {
-    document.getElementById('disp-' + k).closest('.macro-card').classList.toggle('tgt-off', !showTargets[k]);
-    document.getElementById('sum-' + k).closest('.sum-item').classList.toggle('tgt-off', !showTargets[k]);
-  });
+function saveSettings() { writeJSON(SETTINGS_KEY, { targets, presets, visibleDays }); }
+// Si le type de jour choisi a été masqué, on passe au premier type encore affiché.
+function ensureVisibleDay() {
+  if (visibleDays[day]) return;
+  const first = DAY_TYPES.find(d => visibleDays[d.key]);
+  if (first) { day = first.key; saveData(); }
 }
 
 // ---------- Journal du jour + 7 derniers jours ----------
@@ -971,7 +958,7 @@ function clearDay() {
 
 // ---------- Affichage principal ----------
 function renderDayToggle() {
-  document.getElementById('day-toggle').innerHTML = DAY_TYPES.map(d =>
+  document.getElementById('day-toggle').innerHTML = DAY_TYPES.filter(d => visibleDays[d.key]).map(d =>
     `<button class="day-btn${d.key === day ? ' active' : ''}" data-day="${d.key}">${esc(d.label)}</button>`
   ).join('');
 }
@@ -984,7 +971,7 @@ function render() {
     const val = tot[fc.k];
     const tgt = t[fc.k];
     const rem = tgt - val;
-    const over = showTargets[fc.k] && val > tgt;
+    const over = val > tgt;
     const overColor = OVER_COLORS[fc.overColor];
 
     document.getElementById('tgt-' + fc.k).textContent = fc.k === 'kcal' ? '/ ' + fmt(tgt) + ' kcal' : '/ ' + fmt(tgt) + 'g';
@@ -1086,11 +1073,11 @@ function settingsHTML() {
     return tabs + `
       <div class="set-card">
         <div class="set-row-text">Objectifs affichés</div>
-        <div class="set-row-sub" style="margin-bottom:12px">Pour chaque macro, affiche ou non l'objectif, la barre et la quantité restante. Le total mangé reste toujours visible.</div>
-        ${FIELD_CONFIG.map(fc => `
+        <div class="set-row-sub" style="margin-bottom:12px">Choisis les types de jour proposés en haut de l'écran. Il en faut au moins un.</div>
+        ${DAY_TYPES.map(d => `
         <label class="set-row">
-          <div class="set-row-text" style="font-weight:500">${MACRO_NAMES[fc.k]}</div>
-          <span class="switch"><input type="checkbox" data-show-target="${fc.k}" ${showTargets[fc.k] ? 'checked' : ''}><span></span></span>
+          <div class="set-row-text" style="font-weight:500">${esc(d.label)}</div>
+          <span class="switch"><input type="checkbox" data-visible-day="${d.key}" ${visibleDays[d.key] ? 'checked' : ''}><span></span></span>
         </label>`).join('')}
       </div>
       <div class="set-card">
@@ -1143,12 +1130,12 @@ function historyHTML() {
 
   const cards = FIELD_CONFIG.map(fc => {
     const v = Math.round(avg[fc.k]), t = Math.round(avgTgt[fc.k]);
-    const over = showTargets[fc.k] && t > 0 && v > t;
-    const name = MACRO_NAMES[fc.k];
+    const over = t > 0 && v > t;
+    const name = { kcal: 'Calories', prot: 'Protéines', gluc: 'Glucides', lip: 'Lipides', fibr: 'Fibres' }[fc.k];
     return `<div class="macro-card">
       <div class="macro-top"><span class="macro-name">${name}</span></div>
       <div class="macro-main${over ? ' over-' + fc.overColor : ''}">${v}${fc.unit}</div>
-      ${showTargets[fc.k] && t > 0 ? `<div class="macro-target">objectif moyen ${t}${fc.k === 'kcal' ? ' kcal' : 'g'}</div>
+      ${t > 0 ? `<div class="macro-target">objectif moyen ${t}${fc.k === 'kcal' ? ' kcal' : 'g'}</div>
       <div class="bar-wrap"><div class="bar-fill" style="width:${pct(v, t)};background:${over ? OVER_COLORS[fc.overColor] : fc.barColor}"></div></div>` : ''}
     </div>`;
   }).join('');
@@ -1206,9 +1193,12 @@ function onSheetClick(e) {
 // Les champs sont enregistrés à chaque frappe, sans re-dessiner la feuille (pour garder le focus).
 function onSheetInput(e) {
   const el = e.target;
-  if (el.dataset.showTarget) {
-    showTargets[el.dataset.showTarget] = el.checked;
-    saveSettings(); applyShowTargets(); render();
+  if (el.dataset.visibleDay) {
+    const k = el.dataset.visibleDay;
+    if (visibleDays[k] === el.checked) return;
+    if (!el.checked && DAY_TYPES.filter(d => visibleDays[d.key]).length <= 1) { el.checked = true; return; }
+    visibleDays[k] = el.checked;
+    saveSettings(); ensureVisibleDay(); renderDayToggle(); render();
     return;
   }
   if (el.dataset.target && el.dataset.macro) {
@@ -1229,8 +1219,8 @@ function onSheetInput(e) {
 
 // ---------- Démarrage ----------
 loadSettings();
-applyShowTargets();
 loadData();
+ensureVisibleDay();
 initSearch();
 setDateLabel();
 renderDayToggle();
@@ -1257,7 +1247,7 @@ document.getElementById('sheet-close').addEventListener('click', closeSheet);
 document.getElementById('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 document.getElementById('sheet-body').addEventListener('click', onSheetClick);
 document.getElementById('sheet-body').addEventListener('input', onSheetInput);
-document.getElementById('sheet-body').addEventListener('change', e => { const k = e.target.dataset.showTarget; if (k && e.target.checked !== showTargets[k]) onSheetInput(e); });
+document.getElementById('sheet-body').addEventListener('change', e => { if (e.target.dataset.visibleDay) onSheetInput(e); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetMode) closeSheet(); });
 
 document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById(mode === 'per100' ? 'inp-weight' : 'inp-kcal').focus(); });
