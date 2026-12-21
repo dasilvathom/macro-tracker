@@ -132,6 +132,9 @@
   .selected-row .field-input { text-align: center; }
   .scan-video { width: 100%; border-radius: var(--radius-sm); margin-top: 8px; background: #000; }
   .scan-video[hidden] { display: none; }
+  .photo-row { display: flex; gap: 8px; margin-bottom: 4px; }
+  .photo-row .photo-btn { flex: 1; margin-bottom: 0; font-size: 14px; white-space: nowrap; }
+  .photo-btn.secondary { background: var(--bg); color: var(--blue); border: 0.5px solid var(--border); }
   .photo-btn { display: block; text-align: center; padding: 12px; margin-bottom: 4px; background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; border-radius: var(--radius-sm); cursor: pointer; }
   .photo-btn.busy { opacity: 0.5; pointer-events: none; }
   .photo-hint { font-size: 11px; color: var(--text3); margin-bottom: 12px; text-align: center; }
@@ -258,9 +261,14 @@
 <div class="search-section">
   <div class="section-title">Rechercher un aliment</div>
   <div class="add-card">
-    <label class="photo-btn" for="label-photo">📷 Photo de l'étiquette nutritionnelle</label>
+    <div class="field-label">Étiquette nutritionnelle</div>
+    <div class="photo-row">
+      <label class="photo-btn" for="label-photo">📷 Appareil photo</label>
+      <label class="photo-btn secondary" for="label-photo-lib">🖼️ Bibliothèque</label>
+    </div>
     <input type="file" id="label-photo" accept="image/*" capture="environment" hidden>
-    <div class="photo-hint">Prends le tableau « pour 100 g » bien à plat et net. Lecture sur ton téléphone, rien n'est envoyé.</div>
+    <input type="file" id="label-photo-lib" accept="image/*" hidden>
+    <div class="photo-hint">Le tableau « pour 100 g » bien à plat et net. Lecture sur ton téléphone, rien n'est envoyé.</div>
     <div class="field-label">Par nom</div>
     <div class="search-row">
       <input class="field-input" type="search" id="search-name" placeholder="ex: skyr, flocons d'avoine" autocomplete="off" enterkeyhint="search">
@@ -736,8 +744,8 @@ function parseNutritionText(text) {
 }
 
 async function readLabelPhoto(file) {
-  const btn = document.querySelector('.photo-btn');
-  btn.classList.add('busy');
+  const btns = document.querySelectorAll('.photo-btn');
+  btns.forEach(b => b.classList.add('busy'));
   const typedName = selectedFood ? '' : document.getElementById('inp-name').value.trim();
   clearSelection();
   renderResults([]);
@@ -762,16 +770,18 @@ async function readLabelPhoto(file) {
     setSearchStatus(e.message === 'cdn' ? 'Impossible de charger le lecteur (connexion ?).' : 'Lecture de la photo impossible.', true);
   } finally {
     if (worker) worker.terminate();
-    btn.classList.remove('busy');
+    btns.forEach(b => b.classList.remove('busy'));
     document.getElementById('label-photo').value = '';
+    document.getElementById('label-photo-lib').value = '';
   }
 }
 
 function initSearch() {
-  document.getElementById('label-photo').addEventListener('change', e => {
+  // « Appareil photo » ouvre directement l'appareil photo ; « Bibliothèque » ouvre la photothèque
+  ['label-photo', 'label-photo-lib'].forEach(id => document.getElementById(id).addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
     if (f) readLabelPhoto(f);
-  });
+  }));
   document.getElementById('search-name-btn').addEventListener('click', searchByName);
   document.getElementById('search-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchByName(); } });
   document.getElementById('search-code-btn').addEventListener('click', () => searchByCode());
