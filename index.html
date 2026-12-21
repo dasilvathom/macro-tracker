@@ -147,6 +147,7 @@
   .icon-btn.danger { color: var(--red); }
   .icon-btn:disabled { opacity: 0.35; }
   .secondary-btn { width: 100%; padding: 12px; background: var(--card); color: var(--blue); font-size: 14px; font-weight: 600; border: 0.5px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; margin-top: 4px; }
+  .app-version { text-align: center; font-size: 12px; color: var(--text3); margin-top: 24px; }
   .link-btn { display: block; margin: 14px auto 0; background: none; border: none; color: var(--text3); font-size: 13px; text-decoration: underline; cursor: pointer; }
 
   .hist-day { background: var(--card); border-radius: var(--radius); border: 0.5px solid var(--border); margin-bottom: 8px; overflow: hidden; }
@@ -347,6 +348,10 @@ const FIELD_CONFIG = [
   { k: 'fibr', unit: 'g', barColor: 'var(--green)', overColor: 'green' },
 ];
 const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
+
+// Version affichée en bas des réglages : à augmenter à chaque changement de l'appli.
+const APP_VERSION = '1.1';
+const APP_DATE    = '21 décembre 2026';
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
@@ -1014,7 +1019,9 @@ function closeSheet() {
 }
 function renderSheet() {
   const body = document.getElementById('sheet-body');
-  body.innerHTML = sheetMode === 'settings' ? settingsHTML() : historyHTML();
+  body.innerHTML = sheetMode === 'settings'
+    ? settingsHTML() + `<div class="app-version">Version ${APP_VERSION} · ${APP_DATE}</div>`
+    : historyHTML();
 }
 
 function macroInputs(values, attrs) {
