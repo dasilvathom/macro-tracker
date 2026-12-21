@@ -137,6 +137,49 @@
   .photo-hint { font-size: 11px; color: var(--text3); margin-bottom: 12px; text-align: center; }
   .off-credit { font-size: 10px; color: var(--text3); margin-top: 8px; }
   .off-credit a { color: var(--text3); }
+
+  .header-actions { display: flex; gap: 14px; align-items: center; }
+  .day-btn { line-height: 1.2; }
+
+  .preset-empty { font-size: 12px; color: var(--text3); padding: 6px 0; }
+  .save-preset { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text2); margin-top: 10px; cursor: pointer; }
+  .save-preset input { width: 18px; height: 18px; accent-color: var(--blue); }
+
+  .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet-backdrop[hidden] { display: none; }
+  .sheet { background: var(--bg); width: 100%; max-width: 640px; max-height: calc(100vh - var(--safe-top) - 24px); border-radius: 18px 18px 0 0; display: flex; flex-direction: column; overflow: hidden; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 16px; background: var(--card); border-bottom: 0.5px solid var(--border); }
+  .sheet-head h2 { font-size: 17px; font-weight: 600; }
+  .sheet-body { overflow-y: auto; padding: 14px 16px calc(24px + var(--safe-bot)); -webkit-overflow-scrolling: touch; }
+  .sheet-tabs { margin-bottom: 14px; }
+  .set-card { background: var(--card); border-radius: var(--radius); border: 0.5px solid var(--border); padding: 12px; margin-bottom: 10px; }
+  .set-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .set-card-title { font-size: 14px; font-weight: 600; }
+  .set-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .set-grid .field-label { font-size: 10px; text-align: center; }
+  .set-grid .field-input { padding: 8px 4px; font-size: 14px; text-align: center; }
+  .set-hint { font-size: 11px; color: var(--text3); margin-top: 6px; }
+  .icon-btn { background: var(--bg); border: 0.5px solid var(--border); border-radius: 8px; color: var(--text2); font-size: 13px; min-width: 30px; height: 30px; cursor: pointer; padding: 0 8px; }
+  .icon-btn.danger { color: var(--red); }
+  .icon-btn:disabled { opacity: 0.35; }
+  .secondary-btn { width: 100%; padding: 12px; background: var(--card); color: var(--blue); font-size: 14px; font-weight: 600; border: 0.5px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; margin-top: 4px; }
+  .link-btn { display: block; margin: 14px auto 0; background: none; border: none; color: var(--text3); font-size: 13px; text-decoration: underline; cursor: pointer; }
+
+  .hist-avg { background: var(--card); border-radius: var(--radius); border: 0.5px solid var(--border); padding: 12px; margin-bottom: 12px; }
+  .hist-avg-vals { display: flex; justify-content: space-between; margin-top: 6px; }
+  .hist-day { background: var(--card); border-radius: var(--radius); border: 0.5px solid var(--border); margin-bottom: 8px; overflow: hidden; }
+  .hist-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: none; border: none; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+  .hist-date { font-size: 14px; font-weight: 600; }
+  .hist-date::first-letter { text-transform: uppercase; }
+  .hist-sub { font-size: 12px; color: var(--text2); margin-top: 2px; }
+  .hist-kcal { font-size: 14px; font-weight: 600; white-space: nowrap; margin-left: auto; text-align: right; }
+  .hist-kcal small { display: block; font-size: 11px; font-weight: 400; color: var(--text3); }
+  .hist-details { border-top: 0.5px solid var(--border); }
+  .hist-details[hidden] { display: none; }
+  .hist-food { display: flex; justify-content: space-between; gap: 10px; padding: 9px 14px; border-bottom: 0.5px solid var(--border); font-size: 13px; }
+  .hist-food span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-food span:last-child { color: var(--text2); white-space: nowrap; }
+  .hist-actions { padding: 10px 14px; display: flex; justify-content: flex-end; }
 </style>
 </head>
 <body>
@@ -147,17 +190,16 @@
       <h1>Macro Tracker</h1>
       <div class="date-label" id="date-label"></div>
     </div>
-    <button class="reset-btn" onclick="clearDay()">Réinitialiser</button>
+    <div class="header-actions">
+      <button class="reset-btn" id="open-history">Historique</button>
+      <button class="reset-btn" id="open-settings">Réglages</button>
+      <button class="reset-btn" id="reset-day">Réinitialiser</button>
+    </div>
   </div>
 </div>
 
 <div class="toggle-wrap">
-  <div class="day-toggle">
-    <button class="day-btn active" onclick="setDay('diet_sport')" id="btn-diet-sport">Seche   Sport</button>
-    <button class="day-btn" onclick="setDay('diet_repos')" id="btn-diet-repos">Seche    Repos</button>
-    <button class="day-btn" onclick="setDay('sport')" id="btn-sport">Sport</button>
-    <button class="day-btn" onclick="setDay('repos')" id="btn-repos">Repos</button>
-  </div>
+  <div class="day-toggle" id="day-toggle"></div>
 </div>
 
 <div class="macros-section">
@@ -165,32 +207,32 @@
     <div class="macro-card">
       <div class="macro-top"><span class="macro-name">Calories</span><span class="macro-remaining" id="rem-kcal"></span></div>
       <div class="macro-main" id="disp-kcal">0</div>
-      <div class="macro-target" id="tgt-kcal">/ 2525 kcal</div>
+      <div class="macro-target" id="tgt-kcal"></div>
       <div class="bar-wrap"><div class="bar-fill" id="bar-kcal" style="background:var(--blue);width:0%"></div></div>
     </div>
     <div class="macro-card">
       <div class="macro-top"><span class="macro-name">Protéines</span><span class="macro-remaining" id="rem-prot"></span></div>
       <div class="macro-main" id="disp-prot">0g</div>
-      <div class="macro-target" id="tgt-prot">/ 156g</div>
+      <div class="macro-target" id="tgt-prot"></div>
       <div class="bar-wrap"><div class="bar-fill" id="bar-prot" style="background:var(--green);width:0%"></div></div>
     </div>
     <div class="macro-card">
       <div class="macro-top"><span class="macro-name">Glucides</span><span class="macro-remaining" id="rem-gluc"></span></div>
       <div class="macro-main" id="disp-gluc">0g</div>
-      <div class="macro-target" id="tgt-gluc">/ 290g</div>
+      <div class="macro-target" id="tgt-gluc"></div>
       <div class="bar-wrap"><div class="bar-fill" id="bar-gluc" style="background:var(--blue);width:0%"></div></div>
     </div>
     <div class="macro-card">
       <div class="macro-top"><span class="macro-name">Lipides</span><span class="macro-remaining" id="rem-lip"></span></div>
       <div class="macro-main" id="disp-lip">0g</div>
-      <div class="macro-target" id="tgt-lip">/ 82g</div>
+      <div class="macro-target" id="tgt-lip"></div>
       <div class="bar-wrap"><div class="bar-fill" id="bar-lip" style="background:var(--amber);width:0%"></div></div>
     </div>
     <div class="macro-card" style="grid-column: span 2;">
       <div class="macro-top"><span class="macro-name">Fibres</span><span class="macro-remaining" id="rem-fibr"></span></div>
       <div style="display:flex;align-items:baseline;gap:8px;">
         <div class="macro-main" id="disp-fibr">0g</div>
-        <div class="macro-target" id="tgt-fibr">/ 25g</div>
+        <div class="macro-target" id="tgt-fibr"></div>
       </div>
       <div class="bar-wrap"><div class="bar-fill" id="bar-fibr" style="background:var(--green);width:0%"></div></div>
     </div>
@@ -257,17 +299,16 @@
     <div class="macros-inputs-2">
       <div><div class="field-label">Lip. (g)</div><input class="field-input" type="number" id="inp-lip" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
       <div><div class="field-label">Fibres (g)</div><input class="field-input" type="number" id="inp-fibr" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
-      <div style="display:flex;align-items:flex-end;"><button class="add-food-btn" onclick="addFood()">+ Ajouter</button></div>
+      <div style="display:flex;align-items:flex-end;"><button class="add-food-btn" id="add-food">+ Ajouter</button></div>
     </div>
+    <label class="save-preset"><input type="checkbox" id="inp-save-preset"> Enregistrer aussi comme raccourci</label>
     <div class="calc-preview" id="calc-preview"></div>
   </div>
 </div>
 
 <div class="log-section">
   <div class="section-title">Journal du jour</div>
-  <div class="log-card" id="log-list">
-    <div class="empty-state">Aucun aliment ajouté</div>
-  </div>
+  <div class="log-card" id="log-list"></div>
 </div>
 
 <div class="summary-bar">
@@ -278,13 +319,44 @@
   <div class="sum-item"><div class="sum-val" id="sum-fibr">0g</div><div class="sum-label">fibres rest.</div></div>
 </div>
 
+<div class="sheet-backdrop" id="sheet" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-head">
+      <h2 id="sheet-title"></h2>
+      <button class="reset-btn" id="sheet-close">Fermer</button>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</div>
+
 <script>
-const TARGETS = {
+// ---------- Valeurs par défaut ----------
+const DAY_TYPES = [
+  { key: 'diet_sport', label: 'Sèche sport' },
+  { key: 'diet_repos', label: 'Sèche repos' },
+  { key: 'sport',      label: 'Sport' },
+  { key: 'repos',      label: 'Repos' },
+];
+
+const DEFAULT_TARGETS = {
   diet_sport: { kcal: 1900, prot: 150, gluc: 180, lip: 60, fibr: 25 },
   diet_repos: { kcal: 1800, prot: 150, gluc: 130, lip: 60, fibr: 25 },
-  sport: { kcal: 2315, prot: 160, gluc: 250, lip: 75, fibr: 25 },
-  repos: { kcal: 2215, prot: 160, gluc: 225, lip: 75, fibr: 25 }
+  sport:      { kcal: 2315, prot: 160, gluc: 250, lip: 75, fibr: 25 },
+  repos:      { kcal: 2215, prot: 160, gluc: 225, lip: 75, fibr: 25 },
 };
+
+const DEFAULT_PRESETS = [
+  { name: 'Shaker Peanut',  kcal: 170, prot: 30,  gluc: 2,   lip: 2.5, fibr: 5.5 },
+  { name: 'Gaufre',         kcal: 120, prot: 6.5, gluc: 11,  lip: 6.5, fibr: 2 },
+  { name: 'Galette choco',  kcal: 90,  prot: 1,   gluc: 14,  lip: 3,   fibr: 0.5 },
+  { name: 'Galette de riz', kcal: 45,  prot: 0.5, gluc: 7.5, lip: 1,   fibr: 0 },
+  { name: 'Moelleux choco', kcal: 100, prot: 1.5, gluc: 11,  lip: 5.5, fibr: 2 },
+  { name: 'Barre',          kcal: 300, prot: 17,  gluc: 39,  lip: 7,   fibr: 3 },
+  { name: 'Barre + Whey',   kcal: 380, prot: 38,  gluc: 39,  lip: 7,   fibr: 3 },
+];
+
+const MACRO_KEYS = ['kcal', 'prot', 'gluc', 'lip', 'fibr'];
+const MACRO_SHORT = { kcal: 'Kcal', prot: 'Prot.', gluc: 'Gluc.', lip: 'Lip.', fibr: 'Fib.' };
 
 // overColor: 'red' = mauvais, 'green' = bon, 'amber' = neutre/attention
 const FIELD_CONFIG = [
@@ -294,16 +366,52 @@ const FIELD_CONFIG = [
   { k: 'lip',  unit: 'g', barColor: 'var(--amber)', overColor: 'amber' },
   { k: 'fibr', unit: 'g', barColor: 'var(--green)', overColor: 'green' },
 ];
+const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
 
-const PRESETS = [
-  { name: 'Shaker Peanut',       kcal: 170, prot: 30, gluc: 2,  lip: 2.5,  fibr: 5.5 },
-  { name: 'Gaufre',       kcal: 120, prot: 6.5, gluc: 11,  lip: 6.5,  fibr: 2 },
-  { name: 'Galette choco',       kcal: 90, prot: 1, gluc: 14,  lip: 3,  fibr: 0.5 },
-  { name: 'Galette de riz',       kcal: 45, prot: 0.5, gluc: 7.5,  lip: 1,  fibr: 0 },
-  { name: 'Moelleux choco',       kcal: 100, prot: 1.5, gluc: 11,  lip: 5.5,  fibr: 2 },
-  { name: 'Barre',       kcal: 300, prot: 17, gluc: 39,  lip: 7,  fibr: 3 },
-  { name: 'Barre + Whey',     kcal: 380,  prot: 38,  gluc: 39,  lip: 7,  fibr: 3 },
-];
+const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
+const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
+const HISTORY_KEY  = 'macrotracker_history';   // jours passés, par date AAAA-MM-JJ
+
+let day = 'diet_sport';
+let foods = [];
+let currentDate = dateKey();
+let targets = {};
+let presets = [];
+let history = {};
+
+// ---------- Utilitaires ----------
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+function readJSON(key, fallback) {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+  catch (e) { return fallback; }
+}
+function writeJSON(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// Nombre positif ou 0 (num() de la recherche renvoie null si vide)
+function numPos(v) { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) && n >= 0 ? n : 0; }
+function roundToHalf(n) { return Math.round(n * 2) / 2; }
+function fmt(n) { n = Math.round((n || 0) * 10) / 10; return Number.isInteger(n) ? n : n.toFixed(1); }
+function pct(v, t) { return t > 0 ? Math.min(Math.round(v / t * 100), 100) + '%' : (v > 0 ? '100%' : '0%'); }
+function dateKey(d = new Date()) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function toDateKey(s) {
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return isNaN(d) ? null : dateKey(d);
+}
+function keyToDate(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
+function dayLabel(key) { const d = DAY_TYPES.find(t => t.key === key); return d ? d.label : ''; }
+function totals(list) {
+  const t = { kcal: 0, prot: 0, gluc: 0, lip: 0, fibr: 0 };
+  (list || []).forEach(f => MACRO_KEYS.forEach(k => { t[k] += f[k] || 0; }));
+  return t;
+}
 
 // ---------- Recherche Open Food Facts ----------
 // Limites de l'API : ~10 recherches/min et ~15 lectures produit/min par IP,
@@ -671,9 +779,6 @@ function initSearch() {
   }
 }
 
-const STORAGE_KEY = 'macrotracker_v2';
-let day = 'diet_sport';
-let foods = [];
 let mode = 'total'; // 'total' = macros de la portion, 'per100' = macros pour 100 g × poids
 const MODE_KEY = 'macrotracker_mode';
 const MACRO_IDS = ['kcal','prot','gluc','lip','fibr'];
@@ -721,78 +826,92 @@ function updatePreview() {
   const m = r.macros;
   el.innerHTML = `Pour <b>${fmt(r.grams)} g</b> : <b>${fmt(m.kcal)} kcal</b>${r.kcalEstimated ? ' (estimées)' : ''} · ${fmt(m.prot)}g P · ${fmt(m.gluc)}g G · ${fmt(m.lip)}g L · ${fmt(m.fibr)}g Fib`;
 }
-let currentDate = new Date().toDateString();
+// ---------- Réglages (objectifs + raccourcis) ----------
+function loadSettings() {
+  const s = readJSON(SETTINGS_KEY, {}) || {};
+  targets = clone(DEFAULT_TARGETS);
+  if (s.targets) {
+    DAY_TYPES.forEach(d => {
+      const saved = s.targets[d.key];
+      if (saved) MACRO_KEYS.forEach(k => { if (saved[k] != null) targets[d.key][k] = numPos(saved[k]); });
+    });
+  }
+  presets = Array.isArray(s.presets) ? s.presets : clone(DEFAULT_PRESETS);
+}
+function saveSettings() { writeJSON(SETTINGS_KEY, { targets, presets }); }
 
+// ---------- Journal du jour + historique ----------
 function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ day, foods, date: currentDate }));
+  writeJSON(STORAGE_KEY, { day, foods, date: currentDate });
+  if (foods.length) history[currentDate] = { day, foods, targets: { ...targets[day] } };
+  else delete history[currentDate];
+  writeJSON(HISTORY_KEY, history);
 }
 
 function loadData() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const data = JSON.parse(raw);
-    if (data.date === currentDate) {
-      day = data.day || 'diet_sport';
-      foods = data.foods || [];
-    } else {
-      foods = [];
-      saveData();
-    }
-  } catch(e) {}
-}
-
-function syncDayButtons() {
-  document.getElementById('btn-sport').classList.toggle('active', day === 'sport');
-  document.getElementById('btn-repos').classList.toggle('active', day === 'repos');
-  document.getElementById('btn-diet-sport').classList.toggle('active', day === 'diet_sport');
-  document.getElementById('btn-diet-repos').classList.toggle('active', day === 'diet_repos');
-}
-
-function setDay(d) {
-  day = d;
-  syncDayButtons();
-  saveData();
-  render();
-}
-
-// Appelée au retour sur l'appli : si on a changé de jour depuis le dernier
-// chargement, on remet le journal à zéro.
-function refresh() {
-  const today = new Date().toDateString();
-  if (today === currentDate) return;
-  currentDate = today;
+  history = readJSON(HISTORY_KEY, {}) || {};
+  currentDate = dateKey();
   foods = [];
+  const data = readJSON(STORAGE_KEY, null);
+  if (data) {
+    if (data.day && targets[data.day]) day = data.day;
+    const savedKey = toDateKey(data.date);
+    if (savedKey === currentDate) {
+      foods = data.foods || [];
+    } else if (savedKey && data.foods && data.foods.length && !history[savedKey]) {
+      // Journal d'un jour précédent (enregistré avant l'historique) : on l'archive.
+      const d = targets[data.day] ? data.day : 'diet_sport';
+      history[savedKey] = { day: d, foods: data.foods, targets: { ...targets[d] } };
+    }
+  }
   saveData();
-  setDateLabel();
-  render();
 }
 
-function roundToHalf(n) {
-  return Math.round(n * 2) / 2;
+// Appelé au retour sur l'appli : si on a changé de jour, on repart d'un journal vide.
+function refresh() {
+  if (dateKey() !== currentDate) {
+    loadData();
+    setDateLabel();
+    renderDayToggle();
+    render();
+  }
+}
+
+// ---------- Actions ----------
+function setDay(d) {
+  if (!targets[d]) return;
+  day = d;
+  saveData();
+  renderDayToggle();
+  render();
 }
 
 function addFood(preset) {
   refresh();
   let food;
   if (preset) {
-    food = { ...preset, id: Date.now() };
+    food = { name: preset.name, kcal: numPos(preset.kcal), prot: numPos(preset.prot), gluc: numPos(preset.gluc), lip: numPos(preset.lip), fibr: numPos(preset.fibr), id: Date.now() };
   } else {
-    const name = document.getElementById('inp-name').value.trim();
-    if (!name) { document.getElementById('inp-name').focus(); return; }
+    const nameEl = document.getElementById('inp-name');
+    const name = nameEl.value.trim();
+    if (!name) { nameEl.focus(); return; }
     if (mode === 'per100') {
       const r = computeFromPer100();
       if (!r.grams || r.grams <= 0) { document.getElementById('inp-weight').focus(); return; }
       food = { id: Date.now(), name: name + ' (' + fmt(r.grams) + ' g)', ...r.macros, grams: r.grams, per100: r.per100 };
-    } else food = {
-      id: Date.now(),
-      name,
-      kcal: roundToHalf(parseFloat(document.getElementById('inp-kcal').value) || 0),
-      prot: roundToHalf(parseFloat(document.getElementById('inp-prot').value) || 0),
-      gluc: roundToHalf(parseFloat(document.getElementById('inp-gluc').value) || 0),
-      lip:  roundToHalf(parseFloat(document.getElementById('inp-lip').value) || 0),
-      fibr: roundToHalf(parseFloat(document.getElementById('inp-fibr').value) || 0),
-    };
+    } else {
+      food = { id: Date.now(), name };
+      MACRO_KEYS.forEach(k => { food[k] = roundToHalf(numPos(document.getElementById('inp-' + k).value)); });
+    }
+    const saveEl = document.getElementById('inp-save-preset');
+    if (saveEl.checked) {
+      const p = { name: food.name };
+      MACRO_KEYS.forEach(k => { p[k] = food[k]; });
+      presets.push(p);
+      saveSettings();
+      buildPresets();
+      saveEl.checked = false;
+    }
     ['inp-name','inp-weight','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).value = '');
     updatePreview();
   }
@@ -812,68 +931,46 @@ function clearDay() {
   if (confirm('Réinitialiser le journal du jour ?')) { foods = []; saveData(); render(); }
 }
 
-function fmt(n) {
-  return Number.isInteger(n) ? n : n.toFixed(1);
+// ---------- Affichage principal ----------
+function renderDayToggle() {
+  document.getElementById('day-toggle').innerHTML = DAY_TYPES.map(d =>
+    `<button class="day-btn${d.key === day ? ' active' : ''}" data-day="${d.key}">${esc(d.label)}</button>`
+  ).join('');
 }
-  
-function pct(v, t) { return Math.min(Math.round(v / t * 100), 100) + '%'; }
 
 function render() {
-  const t = TARGETS[day];
-  const tot = foods.reduce((a, f) => ({
-    kcal: a.kcal + (f.kcal || 0),
-    prot: a.prot + (f.prot || 0),
-    gluc: a.gluc + (f.gluc || 0),
-    lip:  a.lip  + (f.lip  || 0),
-    fibr: a.fibr + (f.fibr || 0),
-  }), { kcal: 0, prot: 0, gluc: 0, lip: 0, fibr: 0 });
+  const t = targets[day];
+  const tot = totals(foods);
 
   FIELD_CONFIG.forEach(fc => {
     const val = tot[fc.k];
     const tgt = t[fc.k];
     const rem = tgt - val;
     const over = val > tgt;
+    const overColor = OVER_COLORS[fc.overColor];
 
-    // tgt label
-    const tgtLabel = fc.k === 'kcal' ? '/ ' + tgt + ' kcal' : '/ ' + tgt + 'g';
-    const tgtEl = document.getElementById('tgt-' + fc.k);
-    if (tgtEl) tgtEl.textContent = tgtLabel;
+    document.getElementById('tgt-' + fc.k).textContent = fc.k === 'kcal' ? '/ ' + fmt(tgt) + ' kcal' : '/ ' + fmt(tgt) + 'g';
 
-    // display value
     const dispEl = document.getElementById('disp-' + fc.k);
     dispEl.textContent = fmt(val) + fc.unit;
     dispEl.className = 'macro-main' + (over ? ' over-' + fc.overColor : '');
 
-    // bar
     const barEl = document.getElementById('bar-' + fc.k);
     barEl.style.width = pct(val, tgt);
-    if (over) {
-      barEl.style.background = fc.overColor === 'red' ? 'var(--red)' : fc.overColor === 'green' ? 'var(--green)' : 'var(--amber)';
-    } else {
-      barEl.style.background = fc.barColor;
-    }
+    barEl.style.background = over ? overColor : fc.barColor;
 
-    // remaining label
     const remEl = document.getElementById('rem-' + fc.k);
     if (over) {
       remEl.textContent = '+' + fmt(val - tgt) + fc.unit;
-      remEl.style.color = fc.overColor === 'red' ? 'var(--red)' : fc.overColor === 'green' ? 'var(--green)' : 'var(--amber)';
+      remEl.style.color = overColor;
     } else {
       remEl.textContent = fmt(rem) + fc.unit + ' restant' + (fc.unit === '' ? 'es' : 's');
       remEl.style.color = 'var(--text3)';
     }
 
-    // summary bar
     const sumEl = document.getElementById('sum-' + fc.k);
-    if (sumEl) {
-      if (over) {
-        sumEl.textContent = '+' + fmt(val - tgt) + fc.unit;
-        sumEl.style.color = fc.overColor === 'red' ? 'var(--red)' : fc.overColor === 'green' ? 'var(--green)' : 'var(--amber)';
-      } else {
-        sumEl.textContent = fmt(rem) + fc.unit;
-        sumEl.style.color = '';
-      }
-    }
+    sumEl.textContent = over ? '+' + fmt(val - tgt) + fc.unit : fmt(rem) + fc.unit;
+    sumEl.style.color = over ? overColor : '';
   });
 
   const list = document.getElementById('log-list');
@@ -884,11 +981,11 @@ function render() {
   list.innerHTML = foods.map(f => `
     <div class="log-item">
       <div class="log-info">
-        <div class="log-name">${escapeHtml(f.name)}</div>
-        <div class="log-macros">${fmt(f.prot)}g P · ${fmt(f.gluc)}g G · ${fmt(f.lip)}g L · ${fmt(f.fibr||0)}g Fib</div>
+        <div class="log-name">${esc(f.name)}</div>
+        <div class="log-macros">${fmt(f.prot)}g P · ${fmt(f.gluc)}g G · ${fmt(f.lip)}g L · ${fmt(f.fibr)}g Fib</div>
       </div>
       <div class="log-kcal">${fmt(f.kcal)} kcal</div>
-      <button class="del-btn" onclick="removeFood(${f.id})" aria-label="Supprimer">
+      <button class="del-btn" data-remove="${Number(f.id)}" aria-label="Supprimer">
         <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -897,23 +994,212 @@ function render() {
 
 function buildPresets() {
   const wrap = document.getElementById('presets-scroll');
-  wrap.innerHTML = PRESETS.map((p, i) => `<button class="preset-pill" onclick='addPreset(${i})'>${escapeHtml(p.name)}</button>`).join('');
+  const items = presets.map((p, i) => ({ p, i })).filter(x => x.p.name && x.p.name.trim());
+  wrap.innerHTML = items.length
+    ? items.map(x => `<button class="preset-pill" data-preset="${x.i}">${esc(x.p.name)}</button>`).join('')
+    : '<div class="preset-empty">Aucun raccourci. Ajoutes-en dans Réglages.</div>';
 }
-
-function addPreset(i) { addFood(PRESETS[i]); }
 
 function setDateLabel() {
-  const d = new Date();
-  document.getElementById('date-label').textContent = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  document.getElementById('date-label').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
+// ---------- Feuille (réglages / historique) ----------
+let sheetMode = null;      // 'settings' | 'history'
+let settingsTab = 'targets';
+const openHistoryDays = new Set();
+
+function openSheet(mode) {
+  sheetMode = mode;
+  document.getElementById('sheet-title').textContent = mode === 'settings' ? 'Réglages' : 'Historique';
+  document.getElementById('sheet').hidden = false;
+  document.body.style.overflow = 'hidden';
+  renderSheet();
+  document.getElementById('sheet-body').scrollTop = 0;
+}
+function closeSheet() {
+  document.getElementById('sheet').hidden = true;
+  document.body.style.overflow = '';
+  sheetMode = null;
+}
+function renderSheet() {
+  const body = document.getElementById('sheet-body');
+  body.innerHTML = sheetMode === 'settings' ? settingsHTML() : historyHTML();
+}
+
+function macroInputs(values, attrs) {
+  return `<div class="set-grid">${MACRO_KEYS.map(k => `
+    <div><div class="field-label">${MACRO_SHORT[k]}</div>
+    <input class="field-input" type="number" min="0" step="0.5" inputmode="decimal" value="${fmt(values[k])}" data-macro="${k}" ${attrs}></div>`).join('')}
+  </div>`;
+}
+function kcalHint(v) {
+  const calc = Math.round(4 * numPos(v.prot) + 4 * numPos(v.gluc) + 9 * numPos(v.lip));
+  return `Calculé depuis P/G/L : ${calc} kcal`;
+}
+
+function settingsHTML() {
+  const tabs = `<div class="day-toggle sheet-tabs">
+    <button class="day-btn${settingsTab === 'targets' ? ' active' : ''}" data-tab="targets">Objectifs</button>
+    <button class="day-btn${settingsTab === 'presets' ? ' active' : ''}" data-tab="presets">Raccourcis</button>
+  </div>`;
+
+  if (settingsTab === 'targets') {
+    return tabs + DAY_TYPES.map(d => `
+      <div class="set-card">
+        <div class="set-card-head"><span class="set-card-title">${esc(d.label)}</span></div>
+        ${macroInputs(targets[d.key], `data-target="${d.key}"`)}
+        <div class="set-hint" id="hint-${d.key}">${kcalHint(targets[d.key])}</div>
+      </div>`).join('') +
+      '<button class="link-btn" data-action="reset-targets">Rétablir les objectifs par défaut</button>';
+  }
+
+  return tabs + (presets.length ? '' : '<div class="empty-state">Aucun raccourci</div>') + presets.map((p, i) => `
+    <div class="set-card">
+      <div class="set-card-head">
+        <input class="field-input" type="text" value="${esc(p.name)}" placeholder="Nom du raccourci" data-preset-name="${i}" style="padding:8px 10px;font-size:14px;">
+        <button class="icon-btn" data-move="${i}" data-dir="-1" aria-label="Monter" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button class="icon-btn" data-move="${i}" data-dir="1" aria-label="Descendre" ${i === presets.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="icon-btn danger" data-delete-preset="${i}" aria-label="Supprimer">✕</button>
+      </div>
+      ${macroInputs(p, `data-preset-idx="${i}"`)}
+    </div>`).join('') +
+    '<button class="secondary-btn" data-action="add-preset">+ Nouveau raccourci</button>' +
+    '<button class="link-btn" data-action="reset-presets">Rétablir les raccourcis par défaut</button>';
+}
+
+function historyHTML() {
+  const keys = Object.keys(history).filter(k => k !== currentDate && history[k].foods && history[k].foods.length).sort().reverse();
+  if (!keys.length) {
+    return '<div class="empty-state">Aucun jour passé pour l\'instant.<br><span style="font-size:12px;margin-top:4px;display:block">Chaque journée apparaîtra ici dès le lendemain.</span></div>';
+  }
+
+  const last = keys.slice(0, 7).map(k => totals(history[k].foods));
+  const avg = {};
+  MACRO_KEYS.forEach(k => { avg[k] = last.reduce((a, t) => a + t[k], 0) / last.length; });
+  const avgHTML = `<div class="hist-avg">
+    <div class="section-title" style="margin:0">${last.length > 1 ? `Moyenne des ${last.length} derniers jours` : 'Moyenne du dernier jour'}</div>
+    <div class="hist-avg-vals">${MACRO_KEYS.map(k => `<div class="sum-item"><div class="sum-val">${Math.round(avg[k])}${k === 'kcal' ? '' : 'g'}</div><div class="sum-label">${MACRO_SHORT[k]}</div></div>`).join('')}</div>
+  </div>`;
+
+  return avgHTML + keys.map(k => {
+    const h = history[k];
+    const t = totals(h.foods);
+    const tg = h.targets || targets[h.day] || {};
+    const over = tg.kcal && t.kcal > tg.kcal;
+    const date = keyToDate(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const open = openHistoryDays.has(k);
+    return `<div class="hist-day">
+      <button class="hist-head" data-hist="${k}" aria-expanded="${open}">
+        <div style="min-width:0">
+          <div class="hist-date">${esc(date)}</div>
+          <div class="hist-sub">${esc(dayLabel(h.day))} · ${fmt(t.prot)}g P · ${fmt(t.gluc)}g G · ${fmt(t.lip)}g L · ${fmt(t.fibr)}g Fib</div>
+        </div>
+        <div class="hist-kcal" style="${over ? 'color:var(--red)' : ''}">${fmt(t.kcal)} kcal${tg.kcal ? `<small>/ ${fmt(tg.kcal)}</small>` : ''}</div>
+      </button>
+      <div class="hist-details" ${open ? '' : 'hidden'}>
+        ${h.foods.map(f => `<div class="hist-food"><span>${esc(f.name)}</span><span>${fmt(f.kcal)} kcal · ${fmt(f.prot)}P ${fmt(f.gluc)}G ${fmt(f.lip)}L</span></div>`).join('')}
+        <div class="hist-actions"><button class="icon-btn danger" data-delete-day="${k}">Supprimer ce jour</button></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function onSheetClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) { settingsTab = b.dataset.tab; renderSheet(); return; }
+  if (b.dataset.move != null) {
+    const i = Number(b.dataset.move), j = i + Number(b.dataset.dir);
+    if (j < 0 || j >= presets.length) return;
+    [presets[i], presets[j]] = [presets[j], presets[i]];
+    saveSettings(); buildPresets(); renderSheet(); return;
+  }
+  if (b.dataset.deletePreset != null) {
+    const i = Number(b.dataset.deletePreset);
+    if (!confirm('Supprimer le raccourci « ' + (presets[i].name || 'sans nom') + ' » ?')) return;
+    presets.splice(i, 1);
+    saveSettings(); buildPresets(); renderSheet(); return;
+  }
+  if (b.dataset.hist) {
+    const k = b.dataset.hist;
+    openHistoryDays.has(k) ? openHistoryDays.delete(k) : openHistoryDays.add(k);
+    renderSheet(); return;
+  }
+  if (b.dataset.deleteDay) {
+    if (!confirm('Supprimer ce jour de l\'historique ?')) return;
+    delete history[b.dataset.deleteDay];
+    writeJSON(HISTORY_KEY, history);
+    renderSheet(); return;
+  }
+  switch (b.dataset.action) {
+    case 'add-preset': {
+      presets.push({ name: '', kcal: 0, prot: 0, gluc: 0, lip: 0, fibr: 0 });
+      saveSettings(); renderSheet();
+      const inputs = document.querySelectorAll('[data-preset-name]');
+      const last = inputs[inputs.length - 1];
+      if (last) { last.scrollIntoView({ block: 'center' }); last.focus(); }
+      break;
+    }
+    case 'reset-presets':
+      if (confirm('Remplacer tes raccourcis par ceux d\'origine ?')) { presets = clone(DEFAULT_PRESETS); saveSettings(); buildPresets(); renderSheet(); }
+      break;
+    case 'reset-targets':
+      if (confirm('Remettre les objectifs d\'origine ?')) { targets = clone(DEFAULT_TARGETS); saveSettings(); saveData(); render(); renderSheet(); }
+      break;
+  }
+}
+
+// Les champs sont enregistrés à chaque frappe, sans re-dessiner la feuille (pour garder le focus).
+function onSheetInput(e) {
+  const el = e.target;
+  if (el.dataset.target && el.dataset.macro) {
+    const d = el.dataset.target;
+    targets[d][el.dataset.macro] = numPos(el.value);
+    saveSettings();
+    if (d === day) { saveData(); render(); }
+    const hint = document.getElementById('hint-' + d);
+    if (hint) hint.textContent = kcalHint(targets[d]);
+  } else if (el.dataset.presetIdx != null && el.dataset.macro) {
+    presets[Number(el.dataset.presetIdx)][el.dataset.macro] = numPos(el.value);
+    saveSettings();
+  } else if (el.dataset.presetName != null) {
+    presets[Number(el.dataset.presetName)].name = el.value;
+    saveSettings(); buildPresets();
+  }
+}
+
+// ---------- Démarrage ----------
+loadSettings();
 loadData();
-buildPresets();
 initSearch();
 setDateLabel();
-syncDayButtons();
+renderDayToggle();
+buildPresets();
 render();
 try { setMode(localStorage.getItem(MODE_KEY) === 'per100' ? 'per100' : 'total'); } catch(e) { setMode('total'); }
+
+document.getElementById('day-toggle').addEventListener('click', e => {
+  const b = e.target.closest('[data-day]');
+  if (b) setDay(b.dataset.day);
+});
+document.getElementById('presets-scroll').addEventListener('click', e => {
+  const b = e.target.closest('[data-preset]');
+  if (b) addFood(presets[Number(b.dataset.preset)]);
+});
+document.getElementById('log-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-remove]');
+  if (b) removeFood(Number(b.dataset.remove));
+});
+document.getElementById('add-food').addEventListener('click', () => addFood());
+document.getElementById('reset-day').addEventListener('click', clearDay);
+document.getElementById('open-settings').addEventListener('click', () => openSheet('settings'));
+document.getElementById('open-history').addEventListener('click', () => openSheet('history'));
+document.getElementById('sheet-close').addEventListener('click', closeSheet);
+document.getElementById('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+document.getElementById('sheet-body').addEventListener('click', onSheetClick);
+document.getElementById('sheet-body').addEventListener('input', onSheetInput);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetMode) closeSheet(); });
 
 document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById(mode === 'per100' ? 'inp-weight' : 'inp-kcal').focus(); });
 document.getElementById('inp-weight').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-kcal').focus(); });
@@ -929,7 +1215,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pageshow', refresh);
 window.addEventListener('focus', refresh);
-
 </script>
 </body>
 </html>
