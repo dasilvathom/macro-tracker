@@ -349,9 +349,9 @@ const FIELD_CONFIG = [
 ];
 const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
 
-// Version affichée en bas des réglages : à augmenter à chaque changement de l'appli.
+// Version affichée en bas des réglages : à mettre à jour à chaque changement de l'appli.
 const APP_VERSION = '1.1';
-const APP_DATE    = '21 décembre 2026';
+const APP_BUILD   = '211226-2050';  // JJMMAA-HHMM, heure de Paris
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
@@ -1020,7 +1020,7 @@ function closeSheet() {
 function renderSheet() {
   const body = document.getElementById('sheet-body');
   body.innerHTML = sheetMode === 'settings'
-    ? settingsHTML() + `<div class="app-version">Version ${APP_VERSION} · ${APP_DATE}</div>`
+    ? settingsHTML() + `<div class="app-version">Version ${APP_VERSION} · ${APP_BUILD}</div>`
     : historyHTML();
 }
 
