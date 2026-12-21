@@ -229,10 +229,10 @@ const PRESETS = [
 const STORAGE_KEY = 'macrotracker_v2';
 let day = 'diet_sport';
 let foods = [];
+let currentDate = new Date().toDateString();
 
 function saveData() {
-  const today = new Date().toDateString();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ day, foods, date: today }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ day, foods, date: currentDate }));
 }
 
 function loadData() {
@@ -240,8 +240,7 @@ function loadData() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     const data = JSON.parse(raw);
-    const today = new Date().toDateString();
-    if (data.date === today) {
+    if (data.date === currentDate) {
       day = data.day || 'diet_sport';
       foods = data.foods || [];
     } else {
@@ -251,13 +250,29 @@ function loadData() {
   } catch(e) {}
 }
 
+function syncDayButtons() {
+  document.getElementById('btn-sport').classList.toggle('active', day === 'sport');
+  document.getElementById('btn-repos').classList.toggle('active', day === 'repos');
+  document.getElementById('btn-diet-sport').classList.toggle('active', day === 'diet_sport');
+  document.getElementById('btn-diet-repos').classList.toggle('active', day === 'diet_repos');
+}
+
 function setDay(d) {
   day = d;
-  document.getElementById('btn-sport').classList.toggle('active', d === 'sport');
-  document.getElementById('btn-repos').classList.toggle('active', d === 'repos');
-  document.getElementById('btn-diet-sport').classList.toggle('active', d === 'diet_sport');
-  document.getElementById('btn-diet-repos').classList.toggle('active', d === 'diet_repos');
+  syncDayButtons();
   saveData();
+  render();
+}
+
+// Appelée au retour sur l'appli : si on a changé de jour depuis le dernier
+// chargement, on remet le journal à zéro.
+function refresh() {
+  const today = new Date().toDateString();
+  if (today === currentDate) return;
+  currentDate = today;
+  foods = [];
+  saveData();
+  setDateLabel();
   render();
 }
 
@@ -266,6 +281,7 @@ function roundToHalf(n) {
 }
 
 function addFood(preset) {
+  refresh();
   let food;
   if (preset) {
     food = { ...preset, id: Date.now() };
@@ -397,12 +413,7 @@ function setDateLabel() {
 loadData();
 buildPresets();
 setDateLabel();
-document.getElementById('btn-' + day).classList.add('active');
-['sport', 'repos', 'diet_sport', 'diet_repos'].forEach(value => {
-  if (value !== day) {
-    document.getElementById('btn-' + value).classList.remove('active');
-  }
-});
+syncDayButtons();
 render();
 
 document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-kcal').focus(); });
