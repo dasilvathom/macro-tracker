@@ -76,6 +76,14 @@
   .macros-inputs .field-input, .macros-inputs-2 .field-input { padding: 8px; font-size: 14px; text-align: center; }
   .add-food-btn { width: 100%; padding: 13px; background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; border: none; border-radius: var(--radius-sm); cursor: pointer; transition: opacity 0.15s; }
   .add-food-btn:active { opacity: 0.8; }
+  .mode-toggle { display: flex; background: var(--bg); border-radius: var(--radius-sm); padding: 3px; border: 0.5px solid var(--border); margin-bottom: 10px; }
+  .mode-btn { flex: 1; padding: 7px; font-size: 13px; font-weight: 500; border: none; border-radius: 7px; background: transparent; color: var(--text2); cursor: pointer; }
+  .mode-btn.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+  .weight-row { display: none; }
+  .per100 .weight-row { display: block; }
+  .calc-preview { display: none; font-size: 12px; color: var(--text2); background: var(--bg); border-radius: var(--radius-sm); padding: 8px 10px; margin-bottom: 10px; line-height: 1.4; }
+  .per100 .calc-preview { display: block; }
+  .calc-preview b { color: var(--text); }
 
   .presets-section { padding: 0 16px 12px; }
   .presets-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
@@ -228,13 +236,21 @@
 
 <div class="add-section">
   <div class="section-title">Ajouter un aliment</div>
-  <div class="add-card">
+  <div class="add-card" id="add-card">
+    <div class="mode-toggle">
+      <button class="mode-btn active" id="mode-total" onclick="setMode('total')">Macros totales</button>
+      <button class="mode-btn" id="mode-per100" onclick="setMode('per100')">Pour 100 g + poids</button>
+    </div>
     <div class="field-row">
       <div class="field-label">Nom de l'aliment</div>
       <input class="field-input" type="text" id="inp-name" placeholder="ex: Poulet grillé 150g" autocomplete="off" autocorrect="off">
     </div>
+    <div class="field-row weight-row">
+      <div class="field-label">Poids mangé (g)</div>
+      <input class="field-input" type="number" id="inp-weight" placeholder="ex: 150" min="0" step="1" inputmode="decimal">
+    </div>
     <div class="macros-inputs">
-      <div><div class="field-label">Kcal</div><input class="field-input" type="number" id="inp-kcal" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
+      <div><div class="field-label" id="lbl-kcal">Kcal</div><input class="field-input" type="number" id="inp-kcal" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
       <div><div class="field-label">Prot. (g)</div><input class="field-input" type="number" id="inp-prot" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
       <div><div class="field-label">Gluc. (g)</div><input class="field-input" type="number" id="inp-gluc" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
     </div>
@@ -243,6 +259,7 @@
       <div><div class="field-label">Fibres (g)</div><input class="field-input" type="number" id="inp-fibr" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
       <div style="display:flex;align-items:flex-end;"><button class="add-food-btn" onclick="addFood()">+ Ajouter</button></div>
     </div>
+    <div class="calc-preview" id="calc-preview"></div>
   </div>
 </div>
 
@@ -432,6 +449,19 @@ function fillFormFromSelection() {
   const g = Math.max(0, num(document.getElementById('selected-grams').value) || 0);
   const r = g / 100;
   const p = selectedFood.per100;
+  if (mode === 'per100') {
+    // Mode « Pour 100 g + poids » : on reporte les valeurs pour 100 g et le poids, le calcul se fait tout seul
+    const v100 = v => v === null ? '' : Math.round(v * 10) / 10;
+    document.getElementById('inp-name').value = selectedFood.name;
+    document.getElementById('inp-weight').value = g;
+    document.getElementById('inp-kcal').value = p.kcal === null ? '' : Math.round(p.kcal);
+    document.getElementById('inp-prot').value = v100(p.prot);
+    document.getElementById('inp-gluc').value = v100(p.gluc);
+    document.getElementById('inp-lip').value  = v100(p.lip);
+    document.getElementById('inp-fibr').value = v100(p.fibr);
+    updatePreview();
+    return;
+  }
   const val = v => v === null ? '' : Math.round(v * r * 10) / 10;
   document.getElementById('inp-name').value = selectedFood.name + ' ' + g + 'g';
   document.getElementById('inp-kcal').value = p.kcal === null ? '' : Math.round(p.kcal * r);
@@ -644,10 +674,57 @@ function initSearch() {
 const STORAGE_KEY = 'macrotracker_v2';
 let day = 'diet_sport';
 let foods = [];
+let mode = 'total'; // 'total' = macros de la portion, 'per100' = macros pour 100 g × poids
+const MODE_KEY = 'macrotracker_mode';
+const MACRO_IDS = ['kcal','prot','gluc','lip','fibr'];
+
+function readNum(id) {
+  const v = parseFloat(String(document.getElementById(id).value).replace(',', '.'));
+  return isNaN(v) ? null : v;
+}
+
+// Calcule les macros d'une portion à partir des valeurs pour 100 g et du poids.
+// Si les kcal ne sont pas renseignées, on les estime : 4 kcal/g prot. et gluc., 9 kcal/g lip., 2 kcal/g fibres.
+function computeFromPer100() {
+  const grams = readNum('inp-weight');
+  const per100 = {};
+  MACRO_IDS.forEach(k => per100[k] = readNum('inp-' + k));
+  const kcalEstimated = per100.kcal === null;
+  if (kcalEstimated) {
+    per100.kcal = 4 * (per100.prot || 0) + 4 * (per100.gluc || 0) + 9 * (per100.lip || 0) + 2 * (per100.fibr || 0);
+  }
+  const factor = (grams || 0) / 100;
+  const out = {};
+  MACRO_IDS.forEach(k => out[k] = roundToHalf((per100[k] || 0) * factor));
+  return { grams, per100, kcalEstimated, macros: out };
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('mode-total').classList.toggle('active', m === 'total');
+  document.getElementById('mode-per100').classList.toggle('active', m === 'per100');
+  document.getElementById('add-card').classList.toggle('per100', m === 'per100');
+  document.getElementById('lbl-kcal').textContent = m === 'per100' ? 'Kcal (vide = auto)' : 'Kcal';
+  document.getElementById('inp-name').placeholder = m === 'per100' ? 'ex: Poulet grillé' : 'ex: Poulet grillé 150g';
+  try { localStorage.setItem(MODE_KEY, m); } catch(e) {}
+  updatePreview();
+}
+
+function updatePreview() {
+  const el = document.getElementById('calc-preview');
+  if (mode !== 'per100') return;
+  const r = computeFromPer100();
+  if (!r.grams) {
+    el.innerHTML = 'Saisis les valeurs pour 100 g (étiquette) et le poids mangé.';
+    return;
+  }
+  const m = r.macros;
+  el.innerHTML = `Pour <b>${fmt(r.grams)} g</b> : <b>${fmt(m.kcal)} kcal</b>${r.kcalEstimated ? ' (estimées)' : ''} · ${fmt(m.prot)}g P · ${fmt(m.gluc)}g G · ${fmt(m.lip)}g L · ${fmt(m.fibr)}g Fib`;
+}
+let currentDate = new Date().toDateString();
 
 function saveData() {
-  const today = new Date().toDateString();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ day, foods, date: today }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ day, foods, date: currentDate }));
 }
 
 function loadData() {
@@ -655,8 +732,7 @@ function loadData() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return;
     const data = JSON.parse(raw);
-    const today = new Date().toDateString();
-    if (data.date === today) {
+    if (data.date === currentDate) {
       day = data.day || 'diet_sport';
       foods = data.foods || [];
     } else {
@@ -666,13 +742,29 @@ function loadData() {
   } catch(e) {}
 }
 
+function syncDayButtons() {
+  document.getElementById('btn-sport').classList.toggle('active', day === 'sport');
+  document.getElementById('btn-repos').classList.toggle('active', day === 'repos');
+  document.getElementById('btn-diet-sport').classList.toggle('active', day === 'diet_sport');
+  document.getElementById('btn-diet-repos').classList.toggle('active', day === 'diet_repos');
+}
+
 function setDay(d) {
   day = d;
-  document.getElementById('btn-sport').classList.toggle('active', d === 'sport');
-  document.getElementById('btn-repos').classList.toggle('active', d === 'repos');
-  document.getElementById('btn-diet-sport').classList.toggle('active', d === 'diet_sport');
-  document.getElementById('btn-diet-repos').classList.toggle('active', d === 'diet_repos');
+  syncDayButtons();
   saveData();
+  render();
+}
+
+// Appelée au retour sur l'appli : si on a changé de jour depuis le dernier
+// chargement, on remet le journal à zéro.
+function refresh() {
+  const today = new Date().toDateString();
+  if (today === currentDate) return;
+  currentDate = today;
+  foods = [];
+  saveData();
+  setDateLabel();
   render();
 }
 
@@ -681,13 +773,18 @@ function roundToHalf(n) {
 }
 
 function addFood(preset) {
+  refresh();
   let food;
   if (preset) {
     food = { ...preset, id: Date.now() };
   } else {
     const name = document.getElementById('inp-name').value.trim();
     if (!name) { document.getElementById('inp-name').focus(); return; }
-    food = {
+    if (mode === 'per100') {
+      const r = computeFromPer100();
+      if (!r.grams || r.grams <= 0) { document.getElementById('inp-weight').focus(); return; }
+      food = { id: Date.now(), name: name + ' (' + fmt(r.grams) + ' g)', ...r.macros, grams: r.grams, per100: r.per100 };
+    } else food = {
       id: Date.now(),
       name,
       kcal: roundToHalf(parseFloat(document.getElementById('inp-kcal').value) || 0),
@@ -696,7 +793,8 @@ function addFood(preset) {
       lip:  roundToHalf(parseFloat(document.getElementById('inp-lip').value) || 0),
       fibr: roundToHalf(parseFloat(document.getElementById('inp-fibr').value) || 0),
     };
-    ['inp-name','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).value = '');
+    ['inp-name','inp-weight','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).value = '');
+    updatePreview();
   }
   foods.push(food);
   saveData();
@@ -799,7 +897,7 @@ function render() {
 
 function buildPresets() {
   const wrap = document.getElementById('presets-scroll');
-  wrap.innerHTML = PRESETS.map((p, i) => `<button class="preset-pill" onclick='addPreset(${i})'>${p.name}</button>`).join('');
+  wrap.innerHTML = PRESETS.map((p, i) => `<button class="preset-pill" onclick='addPreset(${i})'>${escapeHtml(p.name)}</button>`).join('');
 }
 
 function addPreset(i) { addFood(PRESETS[i]); }
@@ -813,21 +911,18 @@ loadData();
 buildPresets();
 initSearch();
 setDateLabel();
-setDay(day); // active le bon bouton et affiche (les id HTML utilisent des tirets : btn-diet-sport)
+syncDayButtons();
+render();
+try { setMode(localStorage.getItem(MODE_KEY) === 'per100' ? 'per100' : 'total'); } catch(e) { setMode('total'); }
 
-document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-kcal').focus(); });
+document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById(mode === 'per100' ? 'inp-weight' : 'inp-kcal').focus(); });
+document.getElementById('inp-weight').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-kcal').focus(); });
+['inp-weight','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).addEventListener('input', updatePreview));
 document.getElementById('inp-kcal').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-prot').focus(); });
 document.getElementById('inp-prot').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-gluc').focus(); });
 document.getElementById('inp-gluc').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-lip').focus(); });
 document.getElementById('inp-lip').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-fibr').focus(); });
 document.getElementById('inp-fibr').addEventListener('keydown', e => { if (e.key === 'Enter') addFood(); });
-
-// Recharge le journal (et le remet à zéro si on a changé de jour)
-function refresh() {
-  loadData();
-  setDateLabel();
-  setDay(day);
-}
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refresh();
