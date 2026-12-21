@@ -76,14 +76,6 @@
   .macros-inputs .field-input, .macros-inputs-2 .field-input { padding: 8px; font-size: 14px; text-align: center; }
   .add-food-btn { width: 100%; padding: 13px; background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; border: none; border-radius: var(--radius-sm); cursor: pointer; transition: opacity 0.15s; }
   .add-food-btn:active { opacity: 0.8; }
-  .mode-toggle { display: flex; background: var(--bg); border-radius: var(--radius-sm); padding: 3px; border: 0.5px solid var(--border); margin-bottom: 10px; }
-  .mode-btn { flex: 1; padding: 7px; font-size: 13px; font-weight: 500; border: none; border-radius: 7px; background: transparent; color: var(--text2); cursor: pointer; }
-  .mode-btn.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
-  .weight-row { display: none; }
-  .per100 .weight-row { display: block; }
-  .calc-preview { display: none; font-size: 12px; color: var(--text2); background: var(--bg); border-radius: var(--radius-sm); padding: 8px 10px; margin-bottom: 10px; line-height: 1.4; }
-  .per100 .calc-preview { display: block; }
-  .calc-preview b { color: var(--text); }
 
   .presets-section { padding: 0 16px 12px; }
   .presets-scroll { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
@@ -114,7 +106,10 @@
   .search-status.error { color: var(--red); }
   .selected-food { margin-top: 10px; padding: 12px; border-radius: var(--radius-sm); background: var(--bg); border: 0.5px solid var(--blue); }
   .selected-food[hidden] { display: none; }
-  .selected-name { font-size: 14px; font-weight: 600; }
+  .selected-head { display: flex; align-items: flex-start; gap: 8px; }
+  .selected-name { flex: 1; font-size: 14px; font-weight: 600; }
+  .clear-btn { flex-shrink: 0; background: none; border: none; color: var(--red); font-size: 13px; font-weight: 500; cursor: pointer; padding: 0; }
+  .unit-select { flex: 1.3; min-width: 0; background: var(--card); border: 0.5px solid var(--border); border-radius: var(--radius-sm); padding: 10px 8px; font-size: 14px; color: var(--text); }
   .selected-per100 { font-size: 12px; color: var(--text2); margin: 4px 0 10px; }
   .selected-row { display: flex; gap: 8px; align-items: flex-end; }
   .selected-row .field-input { text-align: center; }
@@ -247,12 +242,17 @@
     <div class="photo-hint">Prends une photo ou choisis-en une. Cadre le tableau « pour 100 g », net et sans reflet. La lecture se fait sur ton téléphone, rien n'est envoyé.</div>
     <div class="search-status" id="search-status"></div>
     <div class="selected-food" id="selected-food" hidden>
-      <div class="selected-name" id="selected-name"></div>
-      <div class="selected-per100" id="selected-per100"></div>
-      <div class="selected-row">
-        <div style="flex:1"><div class="field-label">Quantité (g)</div><input class="field-input" type="number" id="selected-grams" value="100" min="0" step="1" inputmode="decimal"></div>
-        <button class="search-btn" id="selected-use-btn" type="button" style="height:40px">Remplir le formulaire</button>
+      <div class="selected-head">
+        <div class="selected-name" id="selected-name"></div>
+        <button class="clear-btn" id="selected-clear" type="button">✕ Vider</button>
       </div>
+      <div class="selected-per100" id="selected-per100"></div>
+      <div class="field-label">Quantité mangée</div>
+      <div class="selected-row">
+        <input class="field-input" style="flex:1;min-width:0" type="number" id="selected-qty" value="100" min="0" step="any" inputmode="decimal">
+        <select class="unit-select" id="selected-unit"></select>
+      </div>
+      <div class="selected-per100" id="selected-total" style="margin:8px 0 0"></div>
     </div>
   </div>
 </div>
@@ -260,20 +260,12 @@
 <div class="add-section">
   <div class="section-title">Ajouter un aliment</div>
   <div class="add-card" id="add-card">
-    <div class="mode-toggle">
-      <button class="mode-btn active" id="mode-total" onclick="setMode('total')">Macros totales</button>
-      <button class="mode-btn" id="mode-per100" onclick="setMode('per100')">Pour 100 g + poids</button>
-    </div>
     <div class="field-row">
       <div class="field-label">Nom de l'aliment</div>
       <input class="field-input" type="text" id="inp-name" placeholder="ex: Poulet grillé 150g" autocomplete="off" autocorrect="off">
     </div>
-    <div class="field-row weight-row">
-      <div class="field-label">Poids mangé (g)</div>
-      <input class="field-input" type="number" id="inp-weight" placeholder="ex: 150" min="0" step="1" inputmode="decimal">
-    </div>
     <div class="macros-inputs">
-      <div><div class="field-label" id="lbl-kcal">Kcal</div><input class="field-input" type="number" id="inp-kcal" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
+      <div><div class="field-label">Kcal</div><input class="field-input" type="number" id="inp-kcal" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
       <div><div class="field-label">Prot. (g)</div><input class="field-input" type="number" id="inp-prot" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
       <div><div class="field-label">Gluc. (g)</div><input class="field-input" type="number" id="inp-gluc" placeholder="0" min="0" step="0.5" inputmode="decimal"></div>
     </div>
@@ -283,7 +275,6 @@
       <div style="display:flex;align-items:flex-end;"><button class="add-food-btn" id="add-food">+ Ajouter</button></div>
     </div>
     <label class="save-preset"><input type="checkbox" id="inp-save-preset"> Enregistrer aussi comme raccourci</label>
-    <div class="calc-preview" id="calc-preview"></div>
   </div>
 </div>
 
@@ -350,8 +341,8 @@ const FIELD_CONFIG = [
 const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
 
 // Version affichée en bas des réglages : à mettre à jour à chaque changement de l'appli.
-const APP_VERSION = '1.1';
-const APP_BUILD   = '211226-2050';  // JJMMAA-HHMM, heure de Paris
+const APP_VERSION = '1.2';
+const APP_BUILD   = '211226-2109';  // JJMMAA-HHMM, heure de Paris
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
@@ -426,11 +417,18 @@ function fmt100(v, digits = 1) {
 function selectFood(food) {
   selectedFood = food;
   document.getElementById('selected-food').hidden = false;
-  document.getElementById('selected-name').textContent = food.name + (food.brand ? ' · ' + food.brand : '');
+  document.getElementById('selected-name').textContent = food.name;
   const p = food.per100;
   document.getElementById('selected-per100').textContent =
     'Pour 100 g : ' + fmt100(p.kcal, 0) + ' kcal · ' + fmt100(p.prot) + ' g P · ' + fmt100(p.gluc) + ' g G · ' + fmt100(p.lip) + ' g L · ' + fmt100(p.fibr) + ' g fibres';
-  document.getElementById('selected-grams').value = food.serving && food.serving > 0 ? food.serving : 100;
+  // Unités : grammes, plus l'unité de l'étiquette si elle indique une portion (« par barre (35 g) »)
+  const sel = document.getElementById('selected-unit');
+  sel.innerHTML = '';
+  sel.add(new Option('grammes', 'g'));
+  (food.units || []).forEach((u, i) => sel.add(new Option(u.name + ' (' + fmt100(u.grams) + ' g)', String(i))));
+  const hasUnit = (food.units || []).length > 0;
+  sel.value = hasUnit ? '0' : 'g';
+  document.getElementById('selected-qty').value = hasUnit ? 1 : 100;
   fillFormFromSelection();
 }
 
@@ -439,32 +437,37 @@ function clearSelection() {
   document.getElementById('selected-food').hidden = true;
 }
 
+// « Vider » : oublie l'étiquette lue et efface ce qu'elle avait mis dans le formulaire
+function clearLabelReading() {
+  clearSelection();
+  setSearchStatus('');
+  ['inp-name','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).value = '');
+}
+
+// Grammes mangés selon la quantité et l'unité choisies
+function selectedGrams() {
+  const qty = Math.max(0, num(document.getElementById('selected-qty').value) || 0);
+  const unit = document.getElementById('selected-unit').value;
+  const u = unit === 'g' ? null : selectedFood.units[Number(unit)];
+  return { qty, unit: u, grams: u ? qty * u.grams : qty };
+}
+
 // Préremplit le formulaire "Ajouter un aliment" avec les macros pour la quantité choisie
 function fillFormFromSelection() {
   if (!selectedFood) return;
-  const g = Math.max(0, num(document.getElementById('selected-grams').value) || 0);
-  const r = g / 100;
+  const { qty, unit, grams } = selectedGrams();
+  const r = grams / 100;
   const p = selectedFood.per100;
-  if (mode === 'per100') {
-    // Mode « Pour 100 g + poids » : on reporte les valeurs pour 100 g et le poids, le calcul se fait tout seul
-    const v100 = v => v === null ? '' : Math.round(v * 10) / 10;
-    document.getElementById('inp-name').value = selectedFood.name;
-    document.getElementById('inp-weight').value = g;
-    document.getElementById('inp-kcal').value = p.kcal === null ? '' : Math.round(p.kcal);
-    document.getElementById('inp-prot').value = v100(p.prot);
-    document.getElementById('inp-gluc').value = v100(p.gluc);
-    document.getElementById('inp-lip').value  = v100(p.lip);
-    document.getElementById('inp-fibr').value = v100(p.fibr);
-    updatePreview();
-    return;
-  }
   const val = v => v === null ? '' : Math.round(v * r * 10) / 10;
-  document.getElementById('inp-name').value = selectedFood.name + ' ' + g + 'g';
+  const qtyLabel = unit ? fmt100(qty) + ' ' + unit.name + (qty > 1 && !/s$/.test(unit.name) ? 's' : '') + ' (' + fmt100(grams) + ' g)' : fmt100(grams) + ' g';
+  document.getElementById('inp-name').value = selectedFood.name + ' ' + qtyLabel;
   document.getElementById('inp-kcal').value = p.kcal === null ? '' : Math.round(p.kcal * r);
   document.getElementById('inp-prot').value = val(p.prot);
   document.getElementById('inp-gluc').value = val(p.gluc);
   document.getElementById('inp-lip').value  = val(p.lip);
   document.getElementById('inp-fibr').value = val(p.fibr);
+  document.getElementById('selected-total').textContent = 'Pour ' + qtyLabel + ' : ' +
+    (p.kcal === null ? '?' : Math.round(p.kcal * r)) + ' kcal · ' + fmt100(val(p.prot) || 0) + ' g P · ' + fmt100(val(p.gluc) || 0) + ' g G · ' + fmt100(val(p.lip) || 0) + ' g L → formulaire rempli ci-dessous';
 }
 
 // ---------- Lecture d'une photo d'étiquette (OCR dans le navigateur) ----------
@@ -602,8 +605,28 @@ function wordsToLines(blocks) {
   return rows.map(r => r.words.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(' ')).join('\n');
 }
 
-// Extrait les valeurs pour 100 g du texte OCR d'un tableau nutritionnel (FR/EN).
-// On prend le 1er nombre de chaque ligne : la 1re colonne est en général « pour 100 g ».
+// Portion indiquée sur l'étiquette : « par portion (40 g) », « pour 1 barre de 35 g », « 1 wrap = 62 g »…
+// Renvoie { name, grams } ou null. Les lignes sont déjà en minuscules, sans accents, virgule -> point.
+function findPortion(lines) {
+  const STOP = /^(100|cent|g|gr|kg|ml|l|kcal|kj|jour|j)$/;
+  const patterns = [
+    /\b(?:par|pour|per)\s+(?:1\s+|une?\s+)?([a-z]{3,}(?:\s[a-z]{3,})?)\s*(?:de\s*|=\s*)?\(?\s*(\d+(?:\.\d+)?)\s*(?:g|gr|9)\b/,
+    /\b1\s+([a-z]{3,})\s*(?:=|:|de)\s*(\d+(?:\.\d+)?)\s*(?:g|gr)\b/,
+    /\b(portion|part)\s+(?:de\s*)?\(?\s*(\d+(?:\.\d+)?)\s*(?:g|gr)\b/,
+  ];
+  for (const l of lines) {
+    for (const re of patterns) {
+      const m = l.match(re);
+      if (!m) continue;
+      const name = m[1].trim().replace(/\s+(de|d)$/, '');
+      const grams = parseFloat(m[2]);
+      if (STOP.test(name) || !(grams >= 1 && grams <= 1000) || grams === 100) continue;
+      return { name, grams };
+    }
+  }
+  return null;
+}
+
 // Interprétations possibles d'un nombre lu par l'OCR, avec un poids (1 = lecture telle quelle).
 // Erreurs fréquentes : virgule perdue (« 8,0 » -> « 80 »), « g » collé lu comme un chiffre (« 8,0g » -> « 809 »).
 function numberCandidates(raw) {
@@ -612,10 +635,11 @@ function numberCandidates(raw) {
   const v = parseFloat(raw);
   if (/^\d+\.\d[0689]$/.test(raw)) { add(parseFloat(raw.slice(0, -1)), 1); add(v, 0.3); } // 4.39 -> 4.3 (g lu 9)
   else add(v, 1);
-  if (/^\d{2,3}$/.test(raw)) add(v / 10, 0.4);                       // 80 -> 8.0 (virgule perdue)
+  if (/^\d+\.9$/.test(raw)) add(Math.floor(v), 0.5);                // 15.9 -> 15 (« 15 g » lu « 15,9 »)
+  if (/^\d{2,3}$/.test(raw)) add(v / 10, 0.35);                      // 80 -> 8.0 (virgule perdue)
   if (/^\d{2,4}$/.test(raw) && /[0689]$/.test(raw)) {                // 809 -> 80 / 8.0 (g lu 9, 0, 8 ou 6)
     const cut = raw.slice(0, -1);
-    add(parseFloat(cut), 0.4);
+    add(parseFloat(cut), 0.45);
     if (cut.length >= 2) add(parseFloat(cut) / 10, 0.4);
   }
   return [...out.entries()];
@@ -659,7 +683,7 @@ function parseNutritionText(text) {
     prot: find(/p?roteines?|proteins?/),
   };
   const best = c => { const top = c.filter(x => x[1] === 1)[0] || c.slice().sort((a, b) => b[1] - a[1])[0]; return top ? top[0] : null; };
-  const res = { alts };
+  const res = { alts, portion: findPortion(lines) };
   Object.keys(alts).forEach(k => { res[k] = best(alts[k]); });
   return res;
 }
@@ -730,8 +754,13 @@ async function readLabelPhoto(file) {
     const per100 = combineReadings(readings);
     const found = ['kcal', 'prot', 'gluc', 'lip'].filter(k => per100[k] !== null).length;
     if (!found) { setSearchStatus('Je n\'ai pas trouvé de valeurs. Reprends la photo plus près et bien droite.', true); return; }
+    // Unité : la portion la plus souvent lue sur les différentes passes
+    const pv = new Map();
+    readings.forEach(r => { if (r.portion) { const k = r.portion.name + '|' + r.portion.grams; pv.set(k, (pv.get(k) || 0) + 1); } });
+    const top = [...pv.entries()].sort((a, b) => b[1] - a[1])[0];
+    const units = top ? [{ name: top[0].split('|')[0], grams: parseFloat(top[0].split('|')[1]) }] : [];
     const name = typedName || 'Aliment (étiquette)';
-    selectFood({ name, brand: '', code: '', serving: null, per100 });
+    selectFood({ name, per100, units });
     setSearchStatus(found < 4 ? 'Lu en partie : vérifie et complète les valeurs avant d\'ajouter.' : 'Étiquette lue : vérifie les valeurs avant d\'ajouter.', found < 4);
   } catch (e) {
     setSearchStatus(e.message === 'cdn' ? 'Impossible de charger le lecteur (connexion ?).' : 'Lecture de la photo impossible.', true);
@@ -743,21 +772,20 @@ async function readLabelPhoto(file) {
 }
 
 function initSearch() {
-  // « Appareil photo » ouvre directement l'appareil photo ; « Bibliothèque » ouvre la photothèque
   // Sans attribut capture, iPhone/Android proposent appareil photo OU photothèque
   document.getElementById('label-photo').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
     if (f) readLabelPhoto(f);
   });
-  document.getElementById('selected-grams').addEventListener('input', fillFormFromSelection);
-  document.getElementById('selected-use-btn').addEventListener('click', () => {
+  document.getElementById('selected-qty').addEventListener('input', fillFormFromSelection);
+  document.getElementById('selected-unit').addEventListener('change', () => {
+    // En changeant d'unité, on repart d'une quantité logique : 1 unité ou 100 g
+    document.getElementById('selected-qty').value = document.getElementById('selected-unit').value === 'g' ? 100 : 1;
     fillFormFromSelection();
-    document.querySelector('.add-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  document.getElementById('selected-clear').addEventListener('click', clearLabelReading);
 }
 
-let mode = 'total'; // 'total' = macros de la portion, 'per100' = macros pour 100 g × poids
-const MODE_KEY = 'macrotracker_mode';
 const MACRO_IDS = ['kcal','prot','gluc','lip','fibr'];
 
 function readNum(id) {
@@ -765,44 +793,6 @@ function readNum(id) {
   return isNaN(v) ? null : v;
 }
 
-// Calcule les macros d'une portion à partir des valeurs pour 100 g et du poids.
-// Si les kcal ne sont pas renseignées, on les estime : 4 kcal/g prot. et gluc., 9 kcal/g lip., 2 kcal/g fibres.
-function computeFromPer100() {
-  const grams = readNum('inp-weight');
-  const per100 = {};
-  MACRO_IDS.forEach(k => per100[k] = readNum('inp-' + k));
-  const kcalEstimated = per100.kcal === null;
-  if (kcalEstimated) {
-    per100.kcal = 4 * (per100.prot || 0) + 4 * (per100.gluc || 0) + 9 * (per100.lip || 0) + 2 * (per100.fibr || 0);
-  }
-  const factor = (grams || 0) / 100;
-  const out = {};
-  MACRO_IDS.forEach(k => out[k] = roundToHalf((per100[k] || 0) * factor));
-  return { grams, per100, kcalEstimated, macros: out };
-}
-
-function setMode(m) {
-  mode = m;
-  document.getElementById('mode-total').classList.toggle('active', m === 'total');
-  document.getElementById('mode-per100').classList.toggle('active', m === 'per100');
-  document.getElementById('add-card').classList.toggle('per100', m === 'per100');
-  document.getElementById('lbl-kcal').textContent = m === 'per100' ? 'Kcal (vide = auto)' : 'Kcal';
-  document.getElementById('inp-name').placeholder = m === 'per100' ? 'ex: Poulet grillé' : 'ex: Poulet grillé 150g';
-  try { localStorage.setItem(MODE_KEY, m); } catch(e) {}
-  updatePreview();
-}
-
-function updatePreview() {
-  const el = document.getElementById('calc-preview');
-  if (mode !== 'per100') return;
-  const r = computeFromPer100();
-  if (!r.grams) {
-    el.innerHTML = 'Saisis les valeurs pour 100 g (étiquette) et le poids mangé.';
-    return;
-  }
-  const m = r.macros;
-  el.innerHTML = `Pour <b>${fmt(r.grams)} g</b> : <b>${fmt(m.kcal)} kcal</b>${r.kcalEstimated ? ' (estimées)' : ''} · ${fmt(m.prot)}g P · ${fmt(m.gluc)}g G · ${fmt(m.lip)}g L · ${fmt(m.fibr)}g Fib`;
-}
 // ---------- Réglages (objectifs + raccourcis) ----------
 function loadSettings() {
   const s = readJSON(SETTINGS_KEY, {}) || {};
@@ -891,14 +881,8 @@ function addFood(preset) {
     const nameEl = document.getElementById('inp-name');
     const name = nameEl.value.trim();
     if (!name) { nameEl.focus(); return; }
-    if (mode === 'per100') {
-      const r = computeFromPer100();
-      if (!r.grams || r.grams <= 0) { document.getElementById('inp-weight').focus(); return; }
-      food = { id: Date.now(), name: name + ' (' + fmt(r.grams) + ' g)', ...r.macros, grams: r.grams, per100: r.per100 };
-    } else {
-      food = { id: Date.now(), name };
-      MACRO_KEYS.forEach(k => { food[k] = roundToHalf(numPos(document.getElementById('inp-' + k).value)); });
-    }
+    food = { id: Date.now(), name };
+    MACRO_KEYS.forEach(k => { food[k] = roundToHalf(numPos(document.getElementById('inp-' + k).value)); });
     const saveEl = document.getElementById('inp-save-preset');
     if (saveEl.checked) {
       const p = { name: food.name };
@@ -908,8 +892,8 @@ function addFood(preset) {
       buildPresets();
       saveEl.checked = false;
     }
-    ['inp-name','inp-weight','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).value = '');
-    updatePreview();
+    ['inp-name','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).value = '');
+    clearSelection();
   }
   foods.push(food);
   saveData();
@@ -1212,7 +1196,7 @@ setDateLabel();
 renderDayToggle();
 buildPresets();
 render();
-try { setMode(localStorage.getItem(MODE_KEY) === 'per100' ? 'per100' : 'total'); } catch(e) { setMode('total'); }
+try { localStorage.removeItem('macrotracker_mode'); } catch(e) {} // ancien choix « Pour 100 g + poids », supprimé
 
 document.getElementById('day-toggle').addEventListener('click', e => {
   const b = e.target.closest('[data-day]');
@@ -1246,9 +1230,7 @@ document.getElementById('sheet-body').addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetMode) closeSheet(); });
 
-document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById(mode === 'per100' ? 'inp-weight' : 'inp-kcal').focus(); });
-document.getElementById('inp-weight').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-kcal').focus(); });
-['inp-weight','inp-kcal','inp-prot','inp-gluc','inp-lip','inp-fibr'].forEach(id => document.getElementById(id).addEventListener('input', updatePreview));
+document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-kcal').focus(); });
 document.getElementById('inp-kcal').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-prot').focus(); });
 document.getElementById('inp-prot').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-gluc').focus(); });
 document.getElementById('inp-gluc').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inp-lip').focus(); });
