@@ -185,6 +185,12 @@
   .switch input:checked + span::after { transform: translateX(20px); }
   .danger-btn { width: 100%; padding: 12px; background: var(--card); color: var(--red); font-size: 14px; font-weight: 600; border: 0.5px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
   .danger-btn:disabled { opacity: 0.4; cursor: default; }
+  .count-day { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 0.5px solid var(--border); font-size: 13px; cursor: pointer; }
+  .count-day:last-child { border-bottom: none; }
+  .count-day input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--blue); }
+  .count-day .cd-date { flex: 1; min-width: 0; text-transform: capitalize; }
+  .count-day .cd-vals { color: var(--text2); white-space: nowrap; }
+  .count-day.excluded .cd-date, .count-day.excluded .cd-vals { color: var(--text3); text-decoration: line-through; }
   .avg-note { font-size: 12px; color: var(--text3); margin-top: 8px; }
   .avg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
   .avg-grid .macro-card:first-child { grid-column: 1 / -1; }
@@ -1131,35 +1137,48 @@ function historyHTML() {
     return '<div class="empty-state">Pas encore de jour passé.<br><span style="font-size:12px;margin-top:4px;display:block">Les moyennes apparaîtront dès demain, à partir des 7 derniers jours.</span></div>';
   }
 
-  const n = keys.length;
-  const avg = {}, avgTgt = {};
-  MACRO_KEYS.forEach(k => {
-    avg[k] = keys.reduce((a, d) => a + totals(history[d].foods)[k], 0) / n;
-    avgTgt[k] = keys.reduce((a, d) => a + numPos((history[d].targets || targets[history[d].day] || {})[k]), 0) / n;
-  });
+  // Jours décochés par l'utilisateur (mal remplis) : affichés mais pas comptés.
+  const counted = keys.filter(k => !history[k].excluded);
+  const n = counted.length;
 
-  const cards = FIELD_CONFIG.map(fc => {
-    const v = Math.round(avg[fc.k]), t = Math.round(avgTgt[fc.k]);
-    const over = t > 0 && v > t;
-    const name = { kcal: 'Calories', prot: 'Protéines', gluc: 'Glucides', lip: 'Lipides', fibr: 'Fibres' }[fc.k];
-    return `<div class="macro-card">
-      <div class="macro-top"><span class="macro-name">${name}</span></div>
-      <div class="macro-main${over ? ' over-' + fc.overColor : ''}">${v}${fc.unit}</div>
-      ${t > 0 ? `<div class="macro-target">objectif moyen ${t}${fc.k === 'kcal' ? ' kcal' : 'g'}</div>
-      <div class="bar-wrap"><div class="bar-fill" style="width:${pct(v, t)};background:${over ? OVER_COLORS[fc.overColor] : fc.barColor}"></div></div>` : ''}
-    </div>`;
-  }).join('');
+  let cards;
+  if (n) {
+    const avg = {}, avgTgt = {};
+    MACRO_KEYS.forEach(k => {
+      avg[k] = counted.reduce((a, d) => a + totals(history[d].foods)[k], 0) / n;
+      avgTgt[k] = counted.reduce((a, d) => a + numPos((history[d].targets || targets[history[d].day] || {})[k]), 0) / n;
+    });
+    cards = `<div class="avg-grid">${FIELD_CONFIG.map(fc => {
+      const v = Math.round(avg[fc.k]), t = Math.round(avgTgt[fc.k]);
+      const over = t > 0 && v > t;
+      const name = { kcal: 'Calories', prot: 'Protéines', gluc: 'Glucides', lip: 'Lipides', fibr: 'Fibres' }[fc.k];
+      return `<div class="macro-card">
+        <div class="macro-top"><span class="macro-name">${name}</span></div>
+        <div class="macro-main${over ? ' over-' + fc.overColor : ''}">${v}${fc.unit}</div>
+        ${t > 0 ? `<div class="macro-target">objectif moyen ${t}${fc.k === 'kcal' ? ' kcal' : 'g'}</div>
+        <div class="bar-wrap"><div class="bar-fill" style="width:${pct(v, t)};background:${over ? OVER_COLORS[fc.overColor] : fc.barColor}"></div></div>` : ''}
+      </div>`;
+    }).join('')}</div>
+    <div class="avg-note">Calculée sur ${n} jour${n > 1 ? 's' : ''} parmi les 7 derniers (sans aujourd'hui).${keys.length > n ? ` ${keys.length - n} jour${keys.length - n > 1 ? 's' : ''} exclu${keys.length - n > 1 ? 's' : ''}.` : ''} Les jours plus anciens sont effacés automatiquement.</div>`;
+  } else {
+    cards = '<div class="empty-state" style="padding:20px 16px">Tous les jours sont exclus.<br><span style="font-size:12px;margin-top:4px;display:block">Coche au moins un jour ci-dessous pour voir la moyenne.</span></div>';
+  }
 
   const days = keys.map(k => {
     const t = totals(history[k].foods);
+    const ex = !!history[k].excluded;
     const date = keyToDate(k).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-    return `<div class="hist-food"><span style="text-transform:capitalize">${esc(date)}</span><span>${fmt(t.kcal)} kcal · ${fmt(t.prot)}P ${fmt(t.gluc)}G ${fmt(t.lip)}L</span></div>`;
+    return `<label class="count-day${ex ? ' excluded' : ''}">
+      <input type="checkbox" data-count-day="${k}" ${ex ? '' : 'checked'} aria-label="Compter ce jour dans la moyenne">
+      <span class="cd-date">${esc(date)}</span>
+      <span class="cd-vals">${fmt(t.kcal)} kcal · ${fmt(t.prot)}P ${fmt(t.gluc)}G ${fmt(t.lip)}L</span>
+    </label>`;
   }).join('');
 
   return `<div class="section-title">Moyenne par jour</div>
-    <div class="avg-grid">${cards}</div>
-    <div class="avg-note">Calculée sur ${n} jour${n > 1 ? 's' : ''} rempli${n > 1 ? 's' : ''} parmi les 7 derniers (sans aujourd'hui). Les jours plus anciens sont effacés automatiquement.</div>
-    <div class="section-title" style="margin-top:16px">Détail</div>
+    ${cards}
+    <div class="section-title" style="margin-top:16px">Jours comptés</div>
+    <div class="avg-note" style="margin:-4px 0 8px">Décoche un jour mal rempli pour le retirer de la moyenne.</div>
     <div class="hist-day">${days}</div>`;
 }
 
@@ -1257,7 +1276,17 @@ document.getElementById('sheet-close').addEventListener('click', closeSheet);
 document.getElementById('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 document.getElementById('sheet-body').addEventListener('click', onSheetClick);
 document.getElementById('sheet-body').addEventListener('input', onSheetInput);
-document.getElementById('sheet-body').addEventListener('change', e => { if (e.target.dataset.visibleDay) onSheetInput(e); });
+document.getElementById('sheet-body').addEventListener('change', e => {
+  if (e.target.dataset.visibleDay) onSheetInput(e);
+  const k = e.target.dataset.countDay;
+  if (k && history[k]) {
+    if (e.target.checked) delete history[k].excluded; else history[k].excluded = true;
+    writeJSON(HISTORY_KEY, history);
+    const y = document.getElementById('sheet-body').scrollTop;
+    renderSheet();
+    document.getElementById('sheet-body').scrollTop = y;
+  }
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetMode) closeSheet(); });
 
 document.getElementById('inp-name').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById(mode === 'per100' ? 'inp-weight' : 'inp-kcal').focus(); });
