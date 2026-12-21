@@ -593,46 +593,63 @@ function wordsToLines(blocks) {
 
 // Extrait les valeurs pour 100 g du texte OCR d'un tableau nutritionnel (FR/EN).
 // On prend le 1er nombre de chaque ligne : la 1re colonne est en général « pour 100 g ».
+// Interprétations possibles d'un nombre lu par l'OCR, avec un poids (1 = lecture telle quelle).
+// Erreurs fréquentes : virgule perdue (« 8,0 » -> « 80 »), « g » collé lu comme un chiffre (« 8,0g » -> « 809 »).
+function numberCandidates(raw) {
+  const out = new Map();
+  const add = (v, w) => { if (Number.isFinite(v) && v >= 0 && v <= 100 && !(out.get(v) >= w)) out.set(v, w); };
+  const v = parseFloat(raw);
+  if (/^\d+\.\d[0689]$/.test(raw)) { add(parseFloat(raw.slice(0, -1)), 1); add(v, 0.3); } // 4.39 -> 4.3 (g lu 9)
+  else add(v, 1);
+  if (/^\d{2,3}$/.test(raw)) add(v / 10, 0.4);                       // 80 -> 8.0 (virgule perdue)
+  if (/^\d{2,4}$/.test(raw) && /[0689]$/.test(raw)) {                // 809 -> 80 / 8.0 (g lu 9, 0, 8 ou 6)
+    const cut = raw.slice(0, -1);
+    add(parseFloat(cut), 0.4);
+    if (cut.length >= 2) add(parseFloat(cut) / 10, 0.4);
+  }
+  return [...out.entries()];
+}
+
+// Extrait les valeurs pour 100 g du texte OCR d'un tableau nutritionnel (FR/EN).
+// On prend le 1er nombre de chaque ligne : la 1re colonne est en général « pour 100 g ».
+// Renvoie la meilleure lecture par champ, et dans alts toutes les interprétations pondérées.
 function parseNutritionText(text) {
   const lines = text.split(/\n+/).map(l => l
     .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/(^|[^\d.,])(\d{1,2})[ \u00a0](\d{3})(?![\d.,])/g, '$1$2$3') // 1 650 -> 1650
-    .replace(/(\d),(\d)/g, '$1.$2')                    // 7,5 -> 7.5
-    .replace(/[oO](?=[.,]\d)/g, '0')                   // O.5 -> 0.5 (erreur OCR fréquente)
-    .replace(/(\d\.\d)9\b/g, '$1 g')                  // 7.09 -> 7.0 g (le « g » collé est souvent lu « 9 »)
+    .replace(/(\d)\s?,\s?(\d)/g, '$1.$2')              // 7,5 -> 7.5
+    .replace(/[o](?=[.,]\d)/g, '0')                    // o.5 -> 0.5 (erreur OCR fréquente)
     .trim()).filter(Boolean);
   const NUM = /<?\s*(\d+(?:\.\d+)?)/;
-  const firstNum = (line, from) => {
-    const m = line.slice(from).match(NUM);
-    return m ? parseFloat(m[1]) : null;
-  };
-  // Valeur d'une ligne dont le libellé correspond ; sinon la ligne suivante si elle ne contient qu'un nombre
+  const firstRaw = (line, from) => { const m = line.slice(from).match(NUM); return m ? m[1] : null; };
+  // Nombre d'une ligne dont le libellé correspond ; sinon la ligne suivante si elle ne contient qu'un nombre
   const find = (re, exclude) => {
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       const m = l.match(re);
       if (!m || (exclude && exclude.test(l))) continue;
-      let v = firstNum(l, m.index + m[0].length);
-      if (v === null && lines[i + 1] && /^[<\s\d.,gm%]+$/.test(lines[i + 1])) v = firstNum(lines[i + 1], 0);
-      // > 100 g pour 100 g est impossible : souvent « 1,2g » lu « 129 » (virgule perdue, g lu 9)
-      if (v !== null && v > 100 && /9$/.test(String(v))) v = parseFloat(String(v).slice(0, -1)) / 10;
-      if (v !== null && v <= 100) return v;
+      let raw = firstRaw(l, m.index + m[0].length);
+      if (raw === null && lines[i + 1] && /^[<\s\d.,gm%]+$/.test(lines[i + 1])) raw = firstRaw(lines[i + 1], 0);
+      if (raw === null) continue;
+      const c = numberCandidates(raw);
+      if (c.length) return c;
     }
-    return null;
+    return [];
   };
   const firstMatch = re => { for (const l of lines) { const m = l.match(re); if (m) return parseFloat(m[1]); } return null; };
-  let kcal = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*ca[l1i]/);
+  const kcal = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*ca[l1i]/);
   const kj = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*j/);
   const dont = /\bdont\b|\bof which\b|satur|sucre|sugar/;
-  const res = {
-    kcal,
-    lip:  find(/matieres? grasses?|lipides|graisses|\bfat\b/, dont),
+  const alts = {
+    kcal: kcal !== null ? [[kcal, 1]] : kj !== null ? [[Math.round(kj / 4.184), 1]] : [],
+    lip:  find(/matieres? .rasses?|lipides|graisses|\bfat\b/, dont),
     gluc: find(/glucides|carbohydrates?/, dont),
     fibr: find(/fibres?( alimentaires)?|fibre/),
-    prot: find(/proteines?|proteins?/),
+    prot: find(/p?roteines?|proteins?/),
   };
-  // Pas de kcal lues : on convertit les kJ
-  if (res.kcal === null && kj !== null) res.kcal = Math.round(kj / 4.184);
+  const best = c => { const top = c.filter(x => x[1] === 1)[0] || c.slice().sort((a, b) => b[1] - a[1])[0]; return top ? top[0] : null; };
+  const res = { alts };
+  Object.keys(alts).forEach(k => { res[k] = best(alts[k]); });
   return res;
 }
 
@@ -641,10 +658,11 @@ function combineReadings(readings) {
   const keys = ['kcal', 'prot', 'gluc', 'lip', 'fibr'], cands = {};
   keys.forEach(key => {
     const votes = new Map();
-    readings.forEach(r => { if (r[key] !== null && r[key] !== undefined) votes.set(r[key], (votes.get(r[key]) || 0) + 1); });
-    cands[key] = [...votes.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3);
+    readings.forEach(r => (r.alts[key] || []).forEach(([v, w]) => votes.set(v, (votes.get(v) || 0) + w)));
+    cands[key] = [...votes.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4);
     cands[key].push([null, 0]);
   });
+  const bonus = Math.max(2, readings.length / 2);
   const energy = v => v.prot * 4 + v.gluc * 4 + v.lip * 9 + (v.fibr || 0) * 2;
   let best = null;
   const walk = (i, cur, score) => {
@@ -652,7 +670,7 @@ function combineReadings(readings) {
       let s = score;
       if (['kcal', 'prot', 'gluc', 'lip'].every(key => cur[key] !== null)) {
         const est = energy(cur);
-        s += Math.abs(cur.kcal - est) <= est * 0.12 + 12 ? 2 : -2;
+        s += Math.abs(cur.kcal - est) <= est * 0.12 + 12 ? bonus : -bonus;
       }
       if (['prot', 'gluc', 'lip', 'fibr'].reduce((t, key) => t + (cur[key] || 0), 0) > 101) s -= 5;
       if (!best || s > best.s) best = { s, v: { ...cur } };
@@ -670,8 +688,8 @@ function combineReadings(readings) {
   return v;
 }
 
-// Passes OCR : (image, mode de segmentation). 3 = page auto, 11 = texte épars (tableaux)
-const OCR_PASSES = [['gray', '3'], ['bin', '3'], ['gray', '11'], ['bin', '11']];
+// Passes OCR : (image, mode de segmentation). 3 = page auto, 6 = bloc de texte, 11 = texte épars (tableaux)
+const OCR_PASSES = [['gray', '3'], ['gray', '6'], ['bin', '6'], ['bin', '11']];
 
 async function readLabelPhoto(file) {
   const btns = document.querySelectorAll('.photo-btn');
