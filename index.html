@@ -124,6 +124,9 @@
   .selected-row .field-input { text-align: center; }
   .scan-video { width: 100%; border-radius: var(--radius-sm); margin-top: 8px; background: #000; }
   .scan-video[hidden] { display: none; }
+  .photo-btn { display: block; text-align: center; padding: 12px; margin-bottom: 4px; background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; border-radius: var(--radius-sm); cursor: pointer; }
+  .photo-btn.busy { opacity: 0.5; pointer-events: none; }
+  .photo-hint { font-size: 11px; color: var(--text3); margin-bottom: 12px; text-align: center; }
   .off-credit { font-size: 10px; color: var(--text3); margin-top: 8px; }
   .off-credit a { color: var(--text3); }
 </style>
@@ -194,6 +197,9 @@
 <div class="search-section">
   <div class="section-title">Rechercher un aliment</div>
   <div class="add-card">
+    <label class="photo-btn" for="label-photo">📷 Photo de l'étiquette nutritionnelle</label>
+    <input type="file" id="label-photo" accept="image/*" capture="environment" hidden>
+    <div class="photo-hint">Prends le tableau « pour 100 g » bien à plat et net. Lecture sur ton téléphone, rien n'est envoyé.</div>
     <div class="field-label">Par nom</div>
     <div class="search-row">
       <input class="field-input" type="search" id="search-name" placeholder="ex: skyr, flocons d'avoine" autocomplete="off" enterkeyhint="search">
@@ -314,7 +320,7 @@ function normalizeProduct(p) {
   if (per100.kcal === null && per100.prot === null && per100.gluc === null && per100.lip === null) return null;
   const brand = Array.isArray(p.brands) ? p.brands.join(', ') : (p.brands || '');
   const name = p.product_name_fr || p.product_name || p.generic_name_fr || 'Produit ' + (p.code || '');
-  return { name: String(name).trim(), brand: String(brand).split(',')[0].trim(), code: p.code || '', serving: num(p.serving_quantity), per100 };
+  return { name: String(name).trim(), brand: String(brand).split(',')[0].replace(/^[a-z]{2}:/, '').trim(), code: p.code || '', serving: num(p.serving_quantity), per100 };
 }
 
 function setSearchStatus(msg, isError) {
@@ -472,7 +478,149 @@ function stopScan() {
   document.getElementById('scan-btn').textContent = 'Scanner';
 }
 
+// ---------- Lecture d'une photo d'étiquette (OCR dans le navigateur) ----------
+// Tesseract.js est chargé à la demande depuis un CDN (~5 Mo la 1re fois, ensuite en cache).
+const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+let tesseractLoading = null;
+
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  if (!tesseractLoading) {
+    tesseractLoading = new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = TESSERACT_URL;
+      sc.onload = resolve;
+      sc.onerror = () => { tesseractLoading = null; reject(new Error('cdn')); };
+      document.head.appendChild(sc);
+    });
+  }
+  return tesseractLoading;
+}
+
+// Réduit la photo (plus rapide) et la passe en niveaux de gris contrastés
+function prepareImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1800;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext('2d');
+      ctx.filter = 'grayscale(1) contrast(1.4)';
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c);
+    };
+    img.onerror = () => reject(new Error('image'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// Regroupe les mots OCR en lignes selon leur position verticale (libellé + valeurs d'une même ligne du tableau)
+function wordsToLines(blocks) {
+  const words = [];
+  (blocks || []).forEach(b => b.paragraphs.forEach(p => p.lines.forEach(l => l.words.forEach(w => { if (w.text.trim()) words.push(w); }))));
+  words.sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1));
+  const rows = [];
+  words.forEach(w => {
+    const cy = (w.bbox.y0 + w.bbox.y1) / 2, h = w.bbox.y1 - w.bbox.y0;
+    const row = rows.find(r => Math.abs(r.cy - cy) < Math.max(h, r.h) * 0.6);
+    if (row) row.words.push(w); else rows.push({ cy, h, words: [w] });
+  });
+  return rows.map(r => r.words.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(' ')).join('\n');
+}
+
+// Extrait les valeurs pour 100 g du texte OCR d'un tableau nutritionnel (FR/EN).
+// On prend le 1er nombre de chaque ligne : la 1re colonne est en général « pour 100 g ».
+function parseNutritionText(text) {
+  const lines = text.split(/\n+/).map(l => l
+    .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/(^|[^\d.,])(\d{1,2})[ \u00a0](\d{3})(?![\d.,])/g, '$1$2$3') // 1 650 -> 1650
+    .replace(/(\d),(\d)/g, '$1.$2')                    // 7,5 -> 7.5
+    .replace(/[oO](?=[.,]\d)/g, '0')                   // O.5 -> 0.5 (erreur OCR fréquente)
+    .replace(/(\d\.\d)9\b/g, '$1 g')                  // 7.09 -> 7.0 g (le « g » collé est souvent lu « 9 »)
+    .trim()).filter(Boolean);
+  const NUM = /<?\s*(\d+(?:\.\d+)?)/;
+  const firstNum = (line, from) => {
+    const m = line.slice(from).match(NUM);
+    return m ? parseFloat(m[1]) : null;
+  };
+  // Valeur d'une ligne dont le libellé correspond ; sinon la ligne suivante si elle ne contient qu'un nombre
+  const find = (re, exclude) => {
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      const m = l.match(re);
+      if (!m || (exclude && exclude.test(l))) continue;
+      let v = firstNum(l, m.index + m[0].length);
+      if (v === null && lines[i + 1] && /^[<\s\d.,gm%]+$/.test(lines[i + 1])) v = firstNum(lines[i + 1], 0);
+      // > 100 g pour 100 g est impossible : souvent « 1,2g » lu « 129 » (virgule perdue, g lu 9)
+      if (v !== null && v > 100 && /9$/.test(String(v))) v = parseFloat(String(v).slice(0, -1)) / 10;
+      if (v !== null && v <= 100) return v;
+    }
+    return null;
+  };
+  const firstMatch = re => { for (const l of lines) { const m = l.match(re); if (m) return parseFloat(m[1]); } return null; };
+  let kcal = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*ca[l1i]/);
+  const kj = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*j/);
+  const dont = /\bdont\b|\bof which\b|satur|sucre|sugar/;
+  const res = {
+    kcal,
+    lip:  find(/matieres? grasses?|lipides|graisses|\bfat\b/, dont),
+    gluc: find(/glucides|carbohydrates?/, dont),
+    fibr: find(/fibres?( alimentaires)?|fibre/),
+    prot: find(/proteines?|proteins?/),
+  };
+  // Contrôle de cohérence des kcal avec P/G/L (4/4/9 kcal par g, fibres 2) : l'OCR coupe parfois « 371 » en « 3 »
+  const ok = v => v !== null && v !== undefined;
+  if (ok(res.prot) && ok(res.gluc) && ok(res.lip)) {
+    const est = res.prot * 4 + res.gluc * 4 + res.lip * 9 + (res.fibr || 0) * 2;
+    const close = v => ok(v) && Math.abs(v - est) <= est * 0.25 + 15;
+    if (!close(res.kcal)) res.kcal = ok(kj) && close(kj / 4.184) ? Math.round(kj / 4.184) : Math.round(est);
+  } else if (!ok(res.kcal) && ok(kj)) {
+    res.kcal = Math.round(kj / 4.184);
+  }
+  return res;
+}
+
+async function readLabelPhoto(file) {
+  const btn = document.querySelector('.photo-btn');
+  btn.classList.add('busy');
+  const typedName = selectedFood ? '' : document.getElementById('inp-name').value.trim();
+  clearSelection();
+  renderResults([]);
+  let worker;
+  try {
+    setSearchStatus('Chargement du lecteur d\'étiquette…');
+    await loadTesseract();
+    const canvas = await prepareImage(file);
+    worker = await Tesseract.createWorker('fra', 1, {
+      logger: m => { if (m.status === 'recognizing text') setSearchStatus('Lecture de l\'étiquette… ' + Math.round(m.progress * 100) + ' %'); }
+    });
+    // Mode « texte épars » : les bordures du tableau gênent moins, puis on recompose les lignes
+    await worker.setParameters({ tessedit_pageseg_mode: '11' });
+    const { data } = await worker.recognize(canvas, {}, { blocks: true, text: true });
+    const per100 = parseNutritionText(wordsToLines(data.blocks) || data.text || '');
+    const found = ['kcal', 'prot', 'gluc', 'lip'].filter(k => per100[k] !== null).length;
+    if (!found) { setSearchStatus('Je n\'ai pas trouvé de valeurs. Reprends la photo plus près et bien droite.', true); return; }
+    const name = typedName || 'Aliment (étiquette)';
+    selectFood({ name, brand: '', code: '', serving: null, per100 });
+    setSearchStatus(found < 4 ? 'Lu en partie : vérifie et complète les valeurs avant d\'ajouter.' : 'Étiquette lue : vérifie les valeurs avant d\'ajouter.', found < 4);
+  } catch (e) {
+    setSearchStatus(e.message === 'cdn' ? 'Impossible de charger le lecteur (connexion ?).' : 'Lecture de la photo impossible.', true);
+  } finally {
+    if (worker) worker.terminate();
+    btn.classList.remove('busy');
+    document.getElementById('label-photo').value = '';
+  }
+}
+
 function initSearch() {
+  document.getElementById('label-photo').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) readLabelPhoto(f);
+  });
   document.getElementById('search-name-btn').addEventListener('click', searchByName);
   document.getElementById('search-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchByName(); } });
   document.getElementById('search-code-btn').addEventListener('click', () => searchByCode());
