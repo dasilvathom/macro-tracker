@@ -28,7 +28,7 @@ final class Store: ObservableObject {
         refreshDay()
     }
 
-    static var defaultFile: URL {
+    nonisolated static var defaultFile: URL {
         URL.applicationSupportDirectory.appendingPathComponent("journal.json")
     }
 

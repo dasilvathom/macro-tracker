@@ -2,5 +2,5 @@
 /// Le numéro doit rester égal à MARKETING_VERSION dans les réglages du projet Xcode.
 enum AppInfo {
     static let version = "1.0"
-    static let build = "221226-1848"  // JJMMAA-HHMM, heure de Paris
+    static let build = "221226-1920"  // JJMMAA-HHMM, heure de Paris
 }
