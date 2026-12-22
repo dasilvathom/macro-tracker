@@ -341,8 +341,8 @@ const FIELD_CONFIG = [
 const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
 
 // Version affichée en bas des réglages : à mettre à jour à chaque changement de l'appli.
-const APP_VERSION = '1.2';
-const APP_BUILD   = '211226-2109';  // JJMMAA-HHMM, heure de Paris
+const APP_VERSION = '1.3';
+const APP_BUILD   = '221226-0804';  // JJMMAA-HHMM, heure de Paris
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
@@ -569,9 +569,16 @@ async function prepareImages(file) {
   const aw = Math.round(img.width * a), ah = Math.round(img.height * a);
   const ac = document.createElement('canvas'); ac.width = aw; ac.height = ah;
   const actx = ac.getContext('2d'); actx.drawImage(img, 0, 0, aw, ah);
-  const abin = adaptiveThreshold(toGray(actx, aw, ah), aw, ah, Math.round(aw / 25) | 1, 12);
+  const agray = toGray(actx, aw, ah);
+  const abin = adaptiveThreshold(agray, aw, ah, Math.round(aw / 25) | 1, 12);
   const angle = estimateSkew(abin, aw, ah);
   const box = inkBox(abin, aw, ah);
+  // Étiquette claire sur fond foncé (texte blanc) ? On regarde la luminosité médiane de la zone
+  const hist = new Uint32Array(256); let n = 0;
+  for (let y = Math.floor(box.y0); y < box.y1; y += 2) for (let x = Math.floor(box.x0); x < box.x1; x += 2) { hist[agray[y * aw + x]]++; n++; }
+  let acc = 0, median = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n / 2) { median = v; break; } }
+  const invert = median < 100;
   // Recadrage + redressement à la bonne échelle (côté le plus long ≈ 1800 px, agrandissement max ×3)
   const sx = box.x0 / a, sy = box.y0 / a, sw = (box.x1 - box.x0) / a, sh = (box.y1 - box.y0) / a;
   const k = Math.min(3, 1800 / Math.max(sw, sh));
@@ -580,11 +587,12 @@ async function prepareImages(file) {
   const H = Math.round(Math.abs(dw * Math.sin(rad)) + Math.abs(dh * Math.cos(rad)));
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = invert ? '#000' : '#fff'; ctx.fillRect(0, 0, W, H);
   ctx.translate(W / 2, H / 2); ctx.rotate(rad);
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
   const g = toGray(ctx, W, H);
+  if (invert) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
   return {
     gray: grayToCanvas(g, W, H),
     bin: grayToCanvas(adaptiveThreshold(g, W, H, Math.round(Math.max(W, H) / 25) | 1, 12), W, H),
@@ -631,10 +639,16 @@ function findPortion(lines) {
 // Erreurs fréquentes : virgule perdue (« 8,0 » -> « 80 »), « g » collé lu comme un chiffre (« 8,0g » -> « 809 »).
 function numberCandidates(raw) {
   const out = new Map();
-  const add = (v, w) => { if (Number.isFinite(v) && v >= 0 && v <= 100 && !(out.get(v) >= w)) out.set(v, w); };
+  const add = (v, w) => { v = Math.round(v * 100) / 100; if (Number.isFinite(v) && v >= 0 && v <= 100 && !(out.get(v) >= w)) out.set(v, w); };
   const v = parseFloat(raw);
-  if (/^\d+\.\d[0689]$/.test(raw)) { add(parseFloat(raw.slice(0, -1)), 1); add(v, 0.3); } // 4.39 -> 4.3 (g lu 9)
-  else add(v, 1);
+  if (/^\d+\.\d+[0689]$/.test(raw)) {                                // 4.39 / 3.228 -> 4.3 / 3.2 (g lu 9, 8…)
+    const cut = raw.slice(0, -1);
+    add(parseFloat(cut), 1);
+    if (/\.\d\d$/.test(cut)) add(Math.floor(parseFloat(cut) * 10) / 10, 0.6);
+    add(v, 0.3);
+  } else add(v, 1);
+  if (/^1[1-9]/.test(raw) && raw.length >= 3) add(parseFloat(raw.slice(1)), 0.4); // |8.2 -> « 18.2 » (bordure lue « 1 »)
+  if (/^0\d$/.test(raw)) add(v / 10, 1.1);                             // 05 -> 0.5 (virgule perdue après un 0)
   if (/^\d+\.9$/.test(raw)) add(Math.floor(v), 0.5);                // 15.9 -> 15 (« 15 g » lu « 15,9 »)
   if (/^\d{2,3}$/.test(raw)) add(v / 10, 0.35);                      // 80 -> 8.0 (virgule perdue)
   if (/^\d{2,4}$/.test(raw) && /[0689]$/.test(raw)) {                // 809 -> 80 / 8.0 (g lu 9, 0, 8 ou 6)
@@ -651,11 +665,13 @@ function numberCandidates(raw) {
 function parseNutritionText(text) {
   const lines = text.split(/\n+/).map(l => l
     .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.…·_~\-+]{3,}\S*/g, ' ')                // pointillés de remplissage (souvent lus « ..0cisu »)
     .replace(/(^|[^\d.,])(\d{1,2})[ \u00a0](\d{3})(?![\d.,])/g, '$1$2$3') // 1 650 -> 1650
     .replace(/(\d)\s?,\s?(\d)/g, '$1.$2')              // 7,5 -> 7.5
     .replace(/[o](?=[.,]\d)/g, '0')                    // o.5 -> 0.5 (erreur OCR fréquente)
     .trim()).filter(Boolean);
-  const NUM = /<?\s*(\d+(?:\.\d+)?)/;
+  // Un nombre « valeur » est séparé de ce qui précède (espace, :, (, /, |, <) : on ignore les chiffres collés à du bruit
+  const NUM = /(?:^|[\s:(\/|<])<?\s*(\d+(?:\.\d+)?)/;
   const firstRaw = (line, from) => { const m = line.slice(from).match(NUM); return m ? m[1] : null; };
   // Nombre d'une ligne dont le libellé correspond ; sinon la ligne suivante si elle ne contient qu'un nombre
   const find = (re, exclude) => {
@@ -664,28 +680,61 @@ function parseNutritionText(text) {
       const m = l.match(re);
       if (!m || (exclude && exclude.test(l))) continue;
       let raw = firstRaw(l, m.index + m[0].length);
-      if (raw === null && lines[i + 1] && /^[<\s\d.,gm%]+$/.test(lines[i + 1])) raw = firstRaw(lines[i + 1], 0);
+      if (raw === null && lines[i + 1] && /^[<\s\d.,gmq%]+$/.test(lines[i + 1])) raw = firstRaw(lines[i + 1], 0);
       if (raw === null) continue;
       const c = numberCandidates(raw);
       if (c.length) return c;
     }
     return [];
   };
-  const firstMatch = re => { for (const l of lines) { const m = l.match(re); if (m) return parseFloat(m[1]); } return null; };
-  const kcal = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*ca[l1i]/);
-  const kj = firstMatch(/(\d+(?:\.\d+)?)\s*k\s*j/);
   const dont = /\bdont\b|\bof which\b|satur|sucre|sugar/;
   const alts = {
-    kcal: kcal !== null ? [[kcal, 1]] : kj !== null ? [[Math.round(kj / 4.184), 1]] : [],
+    kcal: findEnergy(lines),
     lip:  find(/matieres? .rasses?|lipides|graisses|\bfat\b/, dont),
-    gluc: find(/glucides|carbohydrates?/, dont),
+    gluc: find(/glucides|hydrates de carbone|carbohydrates?/, dont),
     fibr: find(/fibres?( alimentaires)?|fibre/),
     prot: find(/p?roteines?|proteins?/),
   };
   const best = c => { const top = c.filter(x => x[1] === 1)[0] || c.slice().sort((a, b) => b[1] - a[1])[0]; return top ? top[0] : null; };
-  const res = { alts, portion: findPortion(lines) };
+  const res = {
+    alts,
+    portion: findPortion(lines),
+    // L'étiquette parle-t-elle de « 100 g » / « 100 ml » ? Sinon les valeurs sont peut-être par portion.
+    has100: lines.some(l => /\b100(\s?(g|gr|ml|9|q))?\b|\b1009\b/.test(l)),  // large : mieux vaut ne pas convertir à tort
+  };
   Object.keys(alts).forEach(k => { res[k] = best(alts[k]); });
   return res;
+}
+
+// Énergie en kcal, candidats pondérés. Plusieurs écritures : « 1559 kJ / 371 kcal », « kcal 145 »,
+// « (kJ / kcal) 218 / 52 ». Le plus sûr : deux nombres dont le rapport vaut 4,184 (kJ et kcal).
+function findEnergy(lines) {
+  const out = new Map();
+  const add = (v, w) => { if (v > 0 && v <= 950 && !(out.get(v) >= w)) out.set(v, w); };
+  const idx = lines.findIndex(l => /energ|k\s*ca[l1i]|\bkj\b/.test(l));
+  if (idx >= 0) {
+    const zone = lines.slice(idx, idx + 3).join(' ');
+    // Une bordure de tableau « | » est souvent lue « 1 » collé devant le nombre : on essaie aussi sans
+    const raws = zone.match(/\d+(?:\.\d+)?/g) || [];
+    const nums = raws.map(Number).concat(raws.filter(r => /^1\d{2,}/.test(r)).map(r => Number(r.slice(1))));
+    for (let a = 0; a < nums.length; a++) for (let b = a + 1; b < nums.length; b++) {
+      const [kj, kc] = nums[a] > nums[b] ? [nums[a], nums[b]] : [nums[b], nums[a]];
+      if (kc >= 5 && Math.abs(kj / kc - 4.184) < 0.12) { add(kc, 1.5); break; }
+    }
+  }
+  for (const l of lines) {
+    let m = l.match(/(\d+(?:\.\d+)?)\s*k\s*ca[l1i]/);
+    if (m) { add(parseFloat(m[1]), 1); if (/^1\d{2,}/.test(m[1])) add(parseFloat(m[1].slice(1)), 0.6); break; }
+    m = l.match(/k\s*ca[l1i]\w*\s*[:=]?\s*(\d+(?:\.\d+)?)\b/);
+    if (m) { add(parseFloat(m[1]), 0.8); break; }
+  }
+  if (!out.size) {
+    for (const l of lines) {
+      const m = l.match(/(\d+(?:\.\d+)?)\s*k\s*j/) || l.match(/\bk\s*j\s*[:=]?\s*(\d+(?:\.\d+)?)/);
+      if (m) { add(Math.round(parseFloat(m[1]) / 4.184), 0.8); break; }
+    }
+  }
+  return [...out.entries()];
 }
 
 // Combine les lectures des différentes passes : vote par valeur + cohérence avec l'énergie
@@ -705,7 +754,7 @@ function combineReadings(readings) {
       let s = score;
       if (['kcal', 'prot', 'gluc', 'lip'].every(key => cur[key] !== null)) {
         const est = energy(cur);
-        s += Math.abs(cur.kcal - est) <= est * 0.12 + 12 ? bonus : -bonus;
+        s += Math.abs(cur.kcal - est) <= est * 0.1 + 8 ? bonus : -bonus;
       }
       if (['prot', 'gluc', 'lip', 'fibr'].reduce((t, key) => t + (cur[key] || 0), 0) > 101) s -= 5;
       if (!best || s > best.s) best = { s, v: { ...cur } };
@@ -759,9 +808,17 @@ async function readLabelPhoto(file) {
     readings.forEach(r => { if (r.portion) { const k = r.portion.name + '|' + r.portion.grams; pv.set(k, (pv.get(k) || 0) + 1); } });
     const top = [...pv.entries()].sort((a, b) => b[1] - a[1])[0];
     const units = top ? [{ name: top[0].split('|')[0], grams: parseFloat(top[0].split('|')[1]) }] : [];
+    // Étiquette donnée seulement par portion (aucune mention de « 100 g ») : on ramène les valeurs à 100 g
+    let perPortion = false;
+    if (units.length && !readings.some(r => r.has100)) {
+      perPortion = true;
+      const f = 100 / units[0].grams;
+      Object.keys(per100).forEach(k => { if (per100[k] !== null) per100[k] = Math.round(per100[k] * f * 10) / 10; });
+    }
     const name = typedName || 'Aliment (étiquette)';
     selectFood({ name, per100, units });
-    setSearchStatus(found < 4 ? 'Lu en partie : vérifie et complète les valeurs avant d\'ajouter.' : 'Étiquette lue : vérifie les valeurs avant d\'ajouter.', found < 4);
+    setSearchStatus((found < 4 ? 'Lu en partie : vérifie et complète les valeurs avant d\'ajouter.' : 'Étiquette lue : vérifie les valeurs avant d\'ajouter.')
+      + (perPortion ? ' Valeurs lues pour 1 ' + units[0].name + ', recalculées pour 100 g.' : ''), found < 4);
   } catch (e) {
     setSearchStatus(e.message === 'cdn' ? 'Impossible de charger le lecteur (connexion ?).' : 'Lecture de la photo impossible.', true);
   } finally {
