@@ -41,13 +41,14 @@ jobs:
             xcodebuild build -quiet -project MacroTracker.xcodeproj -scheme "$s" -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
           done
       - name: Parcours dans le simulateur
+        id: parcours
         run: xcodebuild test -project MacroTracker.xcodeproj -scheme 'Macros sans Santé' -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/parcours.xcresult" | grep -E "error|Test Case|TEST|failed"
         shell: bash -eo pipefail {0}
       - name: Extraire les captures d'écran
-        if: always()
+        if: always() && steps.parcours.outcome != 'skipped'
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/parcours.xcresult" --output-path "$RUNNER_TEMP/captures"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.parcours.outcome != 'skipped'
         with:
           name: captures
           path: ${{ runner.temp }}/captures
