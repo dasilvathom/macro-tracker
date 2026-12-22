@@ -341,8 +341,8 @@ const FIELD_CONFIG = [
 const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
 
 // Version affichée en bas des réglages : à mettre à jour à chaque changement de l'appli.
-const APP_VERSION = '1.3';
-const APP_BUILD   = '221226-0804';  // JJMMAA-HHMM, heure de Paris
+const APP_VERSION = '1.4';
+const APP_BUILD   = '221226-0837';  // JJMMAA-HHMM, heure de Paris
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
@@ -579,24 +579,26 @@ async function prepareImages(file) {
   let acc = 0, median = 255;
   for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n / 2) { median = v; break; } }
   const invert = median < 100;
-  // Recadrage + redressement à la bonne échelle (côté le plus long ≈ 1800 px, agrandissement max ×3)
+  // Recadrage + redressement, à deux échelles (côté le plus long ≈ 1800 et ≈ 2600 px, agrandissement max ×3) :
+  // selon la taille du texte sur la photo, l'une ou l'autre se lit mieux, et le vote départage
   const sx = box.x0 / a, sy = box.y0 / a, sw = (box.x1 - box.x0) / a, sh = (box.y1 - box.y0) / a;
-  const k = Math.min(3, 1800 / Math.max(sw, sh));
-  const dw = sw * k, dh = sh * k, rad = -angle * Math.PI / 180;
-  const W = Math.round(Math.abs(dw * Math.cos(rad)) + Math.abs(dh * Math.sin(rad)));
-  const H = Math.round(Math.abs(dw * Math.sin(rad)) + Math.abs(dh * Math.cos(rad)));
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = invert ? '#000' : '#fff'; ctx.fillRect(0, 0, W, H);
-  ctx.translate(W / 2, H / 2); ctx.rotate(rad);
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
-  const g = toGray(ctx, W, H);
-  if (invert) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
-  return {
-    gray: grayToCanvas(g, W, H),
-    bin: grayToCanvas(adaptiveThreshold(g, W, H, Math.round(Math.max(W, H) / 25) | 1, 12), W, H),
+  const render = target => {
+    const k = Math.min(3, target / Math.max(sw, sh));
+    const dw = sw * k, dh = sh * k, rad = -angle * Math.PI / 180;
+    const W = Math.round(Math.abs(dw * Math.cos(rad)) + Math.abs(dh * Math.sin(rad)));
+    const H = Math.round(Math.abs(dw * Math.sin(rad)) + Math.abs(dh * Math.cos(rad)));
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = invert ? '#000' : '#fff'; ctx.fillRect(0, 0, W, H);
+    ctx.translate(W / 2, H / 2); ctx.rotate(rad);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+    const g = toGray(ctx, W, H);
+    if (invert) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
+    return { gray: grayToCanvas(g, W, H), bin: grayToCanvas(adaptiveThreshold(g, W, H, Math.round(Math.max(W, H) / 25) | 1, 12), W, H) };
   };
+  const m = render(1800), l = render(2600);
+  return { gray: m.gray, bin: m.bin, grayL: l.gray, binL: l.bin };
 }
 
 // Regroupe les mots OCR en lignes selon leur position verticale (libellé + valeurs d'une même ligne du tableau)
@@ -772,8 +774,20 @@ function combineReadings(readings) {
   return v;
 }
 
-// Passes OCR : (image, mode de segmentation). 3 = page auto, 6 = bloc de texte, 11 = texte épars (tableaux)
+// Passes OCR : (image, mode de segmentation). 3 = page auto, 6 = bloc de texte, 11 = texte épars (tableaux).
+// gray/bin = image à ≈ 1800 px, grayL/binL = image agrandie à ≈ 2600 px (utile quand le texte est petit ou serré).
+// Les 4 premières passes suffisent quand la lecture est sûre ; sinon on lit aussi l'image agrandie.
 const OCR_PASSES = [['gray', '3'], ['gray', '6'], ['bin', '6'], ['bin', '11']];
+const OCR_PASSES_EXTRA = [['grayL', '3'], ['grayL', '6'], ['binL', '6'], ['binL', '11']];
+
+// Lecture « sûre » : kcal, P, G, L trouvés, cohérents avec l'énergie, et chacun lu tel quel par au moins 2 lectures
+function readingIsConfident(v, readings) {
+  const keys = ['kcal', 'prot', 'gluc', 'lip'];
+  if (keys.some(k => v[k] === null)) return false;
+  const est = v.prot * 4 + v.gluc * 4 + v.lip * 9 + (v.fibr || 0) * 2;
+  if (Math.abs(v.kcal - est) > est * 0.1 + 8) return false;
+  return keys.every(k => readings.filter(r => (r.alts[k] || []).some(([x, w]) => x === v[k] && w >= 1)).length >= 2);
+}
 
 async function readLabelPhoto(file) {
   const btns = document.querySelectorAll('.photo-btn');
@@ -785,22 +799,31 @@ async function readLabelPhoto(file) {
     setSearchStatus('Chargement du lecteur d\'étiquette…');
     await loadTesseract();
     const imgs = await prepareImages(file);
-    let pass = 0;
+    let pass = 0, total = OCR_PASSES.length;
     worker = await Tesseract.createWorker('fra', 1, {
       logger: m => {
-        if (m.status === 'recognizing text') setSearchStatus('Lecture de l\'étiquette… ' + Math.round((pass + m.progress) / OCR_PASSES.length * 100) + ' %');
+        if (m.status === 'recognizing text') setSearchStatus('Lecture de l\'étiquette… ' + Math.round((pass + m.progress) / total * 100) + ' %');
       }
     });
     // Plusieurs lectures (image grise / noir et blanc, deux modes de découpe), puis vote
     const readings = [];
-    for (const [which, psm] of OCR_PASSES) {
-      await worker.setParameters({ tessedit_pageseg_mode: psm, user_defined_dpi: '300' });
-      const { data } = await worker.recognize(imgs[which], {}, { blocks: true, text: true });
-      readings.push(parseNutritionText(data.text || ''));
-      readings.push(parseNutritionText(wordsToLines(data.blocks)));
-      pass++;
+    const runPasses = async passes => {
+      for (const [which, psm] of passes) {
+        await worker.setParameters({ tessedit_pageseg_mode: psm, user_defined_dpi: '300' });
+        const { data } = await worker.recognize(imgs[which], {}, { blocks: true, text: true });
+        readings.push(parseNutritionText(data.text || ''));
+        readings.push(parseNutritionText(wordsToLines(data.blocks)));
+        pass++;
+      }
+    };
+    await runPasses(OCR_PASSES);
+    let per100 = combineReadings(readings);
+    if (!readingIsConfident(per100, readings)) {
+      total += OCR_PASSES_EXTRA.length;
+      await runPasses(OCR_PASSES_EXTRA);
+      per100 = combineReadings(readings);
     }
-    const per100 = combineReadings(readings);
+    window.__ocrPassCount = pass;
     const found = ['kcal', 'prot', 'gluc', 'lip'].filter(k => per100[k] !== null).length;
     if (!found) { setSearchStatus('Je n\'ai pas trouvé de valeurs. Reprends la photo plus près et bien droite.', true); return; }
     // Unité : la portion la plus souvent lue sur les différentes passes
