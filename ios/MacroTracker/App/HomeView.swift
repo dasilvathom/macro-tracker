@@ -9,6 +9,7 @@ struct HomeView: View {
     @EnvironmentObject private var store: Store
     @State private var sheet: Sheet?
     @StateObject private var draft = FoodDraft()
+    @State private var keyboardShown = false
 
     private var journal: Journal { store.journal }
 
@@ -31,7 +32,12 @@ struct HomeView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)
-            .safeAreaInset(edge: .bottom) { SummaryBar(eaten: journal.totals, targets: journal.targets) }
+            .safeAreaInset(edge: .bottom) {
+                // Clavier ouvert, la barre remonterait au-dessus de lui et cacherait les champs
+                if !keyboardShown { SummaryBar(eaten: journal.totals, targets: journal.targets) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardShown = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardShown = false }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -23,6 +23,13 @@ final class ParcoursTests: XCTestCase {
         XCTAssertTrue(e.isHittable, "introuvable : \(e)")
     }
 
+    /// En cas d'échec, l'arbre des éléments à l'écran part dans le journal du test.
+    override func record(_ issue: XCTIssue) {
+        print("ÉCRAN AU MOMENT DE L'ÉCHEC\n\(app.debugDescription)")
+        capture("echec")
+        super.record(issue)
+    }
+
     func testAjoutReglagesEtRelance() {
         app.buttons["Barre"].tap()
         XCTAssertTrue(app.staticTexts["1 600"].exists || app.staticTexts["1600"].exists, "calories restantes")
@@ -60,7 +67,7 @@ final class ParcoursTests: XCTestCase {
         reveal(button)
         button.tap()
         // La photothèque s'affiche dans un autre processus
-        let photo = app.scrollViews.otherElements.images.firstMatch
+        let photo = app.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info' OR label BEGINSWITH 'Photo'")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 30))
         capture("6-phototheque")
         photo.tap()
