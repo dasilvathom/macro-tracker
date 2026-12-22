@@ -341,8 +341,8 @@ const FIELD_CONFIG = [
 const OVER_COLORS = { red: 'var(--red)', green: 'var(--green)', amber: 'var(--amber)' };
 
 // Version affichée en bas des réglages : à mettre à jour à chaque changement de l'appli.
-const APP_VERSION = '1.4';
-const APP_BUILD   = '221226-0837';  // JJMMAA-HHMM, heure de Paris
+const APP_VERSION = '1.5';
+const APP_BUILD   = '221226-0958';  // JJMMAA-HHMM, heure de Paris
 
 const STORAGE_KEY  = 'macrotracker_v2';        // journal du jour
 const SETTINGS_KEY = 'macrotracker_settings';  // objectifs + raccourcis
@@ -601,18 +601,92 @@ async function prepareImages(file) {
   return { gray: m.gray, bin: m.bin, grayL: l.gray, binL: l.bin };
 }
 
-// Regroupe les mots OCR en lignes selon leur position verticale (libellé + valeurs d'une même ligne du tableau)
+// Lignes OCR de Tesseract (mots + boîte englobante), sans les mots vides
+function ocrLines(blocks) {
+  const lines = [];
+  (blocks || []).forEach(b => b.paragraphs.forEach(p => p.lines.forEach(l => {
+    const words = l.words.filter(w => w.text.trim());
+    if (!words.length) return;
+    const y0 = Math.min(...words.map(w => w.bbox.y0)), y1 = Math.max(...words.map(w => w.bbox.y1));
+    lines.push({ words, x0: Math.min(...words.map(w => w.bbox.x0)), x1: Math.max(...words.map(w => w.bbox.x1)), cy: (y0 + y1) / 2, h: y1 - y0 });
+  })));
+  return lines;
+}
+
+// Regroupe les lignes OCR en lignes du tableau (libellé + valeurs) selon leur position verticale.
+// Chaque ligne de Tesseract reste entière ; un morceau rejoint la ligne la plus proche en hauteur,
+// seulement s'il ne chevauche pas horizontalement ce qu'elle contient déjà (sinon c'est une autre ligne).
 function wordsToLines(blocks) {
-  const words = [];
-  (blocks || []).forEach(b => b.paragraphs.forEach(p => p.lines.forEach(l => l.words.forEach(w => { if (w.text.trim()) words.push(w); }))));
-  words.sort((a, b) => (a.bbox.y0 + a.bbox.y1) - (b.bbox.y0 + b.bbox.y1));
   const rows = [];
-  words.forEach(w => {
-    const cy = (w.bbox.y0 + w.bbox.y1) / 2, h = w.bbox.y1 - w.bbox.y0;
-    const row = rows.find(r => Math.abs(r.cy - cy) < Math.max(h, r.h) * 0.6);
-    if (row) row.words.push(w); else rows.push({ cy, h, words: [w] });
+  ocrLines(blocks).sort((a, b) => a.cy - b.cy).forEach(l => {
+    let best = null;
+    rows.forEach(r => {
+      const d = Math.abs(r.cy - l.cy);
+      if (d >= Math.min(l.h, r.h) * 0.55) return;
+      if (r.parts.some(o => l.x0 < o.x1 && o.x0 < l.x1)) return;
+      if (!best || d < best.d) best = { r, d };
+    });
+    if (best) { best.r.parts.push(l); best.r.words.push(...l.words); }
+    else rows.push({ cy: l.cy, h: l.h, parts: [l], words: [...l.words] });
   });
   return rows.map(r => r.words.sort((a, b) => a.bbox.x0 - b.bbox.x0).map(w => w.text).join(' ')).join('\n');
+}
+
+// Libellés du tableau nutritionnel (texte sans accents, en minuscules)
+const LABEL_RE = /energ|mati.res|gras|lipid|graiss|\bfat\b|satur|gl[a-z]{0,2}c[a-z]{0,2}des|glucid|hydrat|carbo|sucre|sugar|fibr|prot.in|\bsel\b|salt|sodium/;
+const NUM_WORD = /^[^a-z0-9]{0,2}\d/i;   // mot qui commence par un nombre (« 4,3g », « 641kJ/153kcal », « <0,5 »)
+
+// Lecture « par colonnes » : quand la colonne des valeurs est décalée en hauteur par rapport aux libellés
+// (photo en biais, emballage courbé), chaque valeur peut tomber sur la ligne voisine (Glucides lit « dont sucres »).
+// On prend alors les libellés dans l'ordre et les lignes de valeurs dans l'ordre, et on les associe un à un.
+// Renvoie un texte « libellé valeurs » par ligne, ou null si les deux colonnes n'ont pas le même nombre de lignes.
+function columnLines(blocks) {
+  const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const labels = [], values = [];
+  ocrLines(blocks).forEach(l => {
+    // Partie libellé = mots avant le 1er nombre ; partie valeurs = à partir du 1er nombre
+    const k = l.words.findIndex(w => NUM_WORD.test(w.text));
+    const labelWords = k < 0 ? l.words : l.words.slice(0, k);
+    const text = norm(labelWords.map(w => w.text).join(' '));
+    if (labelWords.length && LABEL_RE.test(text) && !/pour|per\b|valeurs?\s+nutri/.test(text)) {
+      const y0 = Math.min(...labelWords.map(w => w.bbox.y0)), y1 = Math.max(...labelWords.map(w => w.bbox.y1));
+      labels.push({ text: labelWords.map(w => w.text).join(' '), cy: (y0 + y1) / 2, h: y1 - y0 });
+    }
+    if (k >= 0) {
+      let vw = l.words.slice(k);
+      // En-tête « Pour 100 g » sur la même ligne que les valeurs : on saute le « 100 g »
+      if (/\b(pour|per|valeurs?|moyennes?)\b/.test(text)) {
+        const j = vw.findIndex(w => /^100/.test(w.text));
+        if (j >= 0) vw = vw.slice(j + 1).filter((w, i, a) => !(i === 0 && /^(g|gr|ml|9)$/i.test(w.text)));
+        if (!vw.some(w => NUM_WORD.test(w.text))) return;
+      }
+      const w0 = vw[0];
+      values.push({ words: vw, cy: (w0.bbox.y0 + w0.bbox.y1) / 2, h: w0.bbox.y1 - w0.bbox.y0, x0: w0.bbox.x0 });
+    }
+  });
+  if (labels.length < 3) return null;
+  labels.sort((a, b) => a.cy - b.cy);
+  // Libellés sur deux lignes OCR très proches (« Matières » / « grasses ») : on les réunit
+  const lab = [];
+  labels.forEach(l => {
+    const last = lab[lab.length - 1];
+    if (last && l.cy - last.cy < Math.min(l.h, last.h) * 0.5) last.text += ' ' + l.text; else lab.push({ ...l });
+  });
+  // Écart entre deux lignes du tableau : les valeurs peuvent être décalées de presque une ligne
+  const gaps = lab.slice(1).map((l, i) => l.cy - lab[i].cy).sort((a, b) => a - b);
+  const pitch = Math.max(gaps[gaps.length >> 1], lab[0].h);
+  const top = lab[0].cy - pitch * 1.15, bottom = lab[lab.length - 1].cy + pitch * 1.15;
+  // Lignes de valeurs : nombres entre le 1er et le dernier libellé (marge d'une ligne environ), regroupés en hauteur
+  const rows = [];
+  values.filter(v => v.cy > top && v.cy < bottom).sort((a, b) => a.cy - b.cy).forEach(v => {
+    const r = rows.find(r => Math.abs(r.cy - v.cy) < Math.min(r.h, v.h) * 0.5);
+    if (r) r.parts.push(v); else rows.push({ cy: v.cy, h: v.h, parts: [v] });
+  });
+  if (rows.length !== lab.length) return null;
+  return lab.map((l, i) => {
+    const parts = rows[i].parts.sort((a, b) => a.x0 - b.x0);
+    return l.text + ' ' + parts.map(p => p.words.map(w => w.text).join(' ')).join(' ');
+  }).join('\n');
 }
 
 // Portion indiquée sur l'étiquette : « par portion (40 g) », « pour 1 barre de 35 g », « 1 wrap = 62 g »…
@@ -692,10 +766,13 @@ function parseNutritionText(text) {
   const dont = /\bdont\b|\bof which\b|satur|sucre|sugar/;
   const alts = {
     kcal: findEnergy(lines),
-    lip:  find(/matieres? .rasses?|lipides|graisses|\bfat\b/, dont),
-    gluc: find(/glucides|hydrates de carbone|carbohydrates?/, dont),
+    lip:  find(/matieres? .rasses?|l[i1l]p[i1l]des|graisses|\bfat\b/, dont),
+    gluc: find(/glucides|gl[a-z]{0,2}c[a-z]{0,2}des|hydrates de carbone|carbohydrates?/, dont),
     fibr: find(/fibres?( alimentaires)?|fibre/),
     prot: find(/p?roteines?|proteins?/),
+    // Pas affichés : servent à vérifier (sucres <= glucides, saturés <= lipides)
+    sucr: find(/sucres?|sugars?/),
+    sat:  find(/satur/),
   };
   const best = c => { const top = c.filter(x => x[1] === 1)[0] || c.slice().sort((a, b) => b[1] - a[1])[0]; return top ? top[0] : null; };
   const res = {
@@ -742,12 +819,23 @@ function findEnergy(lines) {
 // Combine les lectures des différentes passes : vote par valeur + cohérence avec l'énergie
 function combineReadings(readings) {
   const keys = ['kcal', 'prot', 'gluc', 'lip', 'fibr'], cands = {};
-  keys.forEach(key => {
+  // « dont » lu sur la même valeur que la ligne au-dessus : signe de lignes décalées, la lecture compte moins
+  const sub = { gluc: 'sucr', lip: 'sat' };
+  const voteMap = key => {
     const votes = new Map();
-    readings.forEach(r => (r.alts[key] || []).forEach(([v, w]) => votes.set(v, (votes.get(v) || 0) + w)));
-    cands[key] = [...votes.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4);
+    readings.forEach(r => {
+      const f = sub[key] && r[key] !== null && r[key] === r[sub[key]] ? 0.5 : 1;
+      (r.alts[key] || []).forEach(([v, w]) => votes.set(v, (votes.get(v) || 0) + w * f * (r.w || 1)));
+    });
+    return [...votes.entries()].sort((x, y) => y[1] - x[1]);
+  };
+  keys.forEach(key => {
+    cands[key] = voteMap(key).slice(0, 4);
     cands[key].push([null, 0]);
   });
+  // Valeur la plus lue pour « dont sucres » et « dont saturés » (si assez confirmée)
+  const subBest = {};
+  Object.entries(sub).forEach(([key, s]) => { const top = voteMap(s)[0]; subBest[key] = top && top[1] >= 2 ? top[0] : null; });
   const bonus = Math.max(2, readings.length / 2);
   const energy = v => v.prot * 4 + v.gluc * 4 + v.lip * 9 + (v.fibr || 0) * 2;
   let best = null;
@@ -759,6 +847,13 @@ function combineReadings(readings) {
         s += Math.abs(cur.kcal - est) <= est * 0.1 + 8 ? bonus : -bonus;
       }
       if (['prot', 'gluc', 'lip', 'fibr'].reduce((t, key) => t + (cur[key] || 0), 0) > 101) s -= 5;
+      // Glucides >= dont sucres, lipides >= dont saturés. Égal reste possible (lait : 4,7 / 4,7), mais suspect
+      // quand une valeur plus grande a aussi été lue : la ligne « dont » a sans doute été prise à la place.
+      Object.entries(subBest).forEach(([key, sv]) => {
+        if (sv === null || cur[key] === null) return;
+        if (cur[key] < sv) s -= bonus;
+        else if (cur[key] === sv && cands[key].some(([v, n]) => v !== null && v > sv && n >= 1)) s -= bonus / 2;
+      });
       if (!best || s > best.s) best = { s, v: { ...cur } };
       return;
     }
@@ -812,7 +907,10 @@ async function readLabelPhoto(file) {
         await worker.setParameters({ tessedit_pageseg_mode: psm, user_defined_dpi: '300' });
         const { data } = await worker.recognize(imgs[which], {}, { blocks: true, text: true });
         readings.push(parseNutritionText(data.text || ''));
-        readings.push(parseNutritionText(wordsToLines(data.blocks)));
+        // Lecture par colonnes si possible (elle résiste aux lignes décalées) : elle compte double ; sinon par lignes
+        const cols = columnLines(data.blocks);
+        if (cols) readings.push({ ...parseNutritionText(cols), w: 2 });
+        else readings.push(parseNutritionText(wordsToLines(data.blocks)));
         pass++;
       }
     };
